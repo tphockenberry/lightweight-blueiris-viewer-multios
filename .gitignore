@@ -1,4 +1,8 @@
-dist/
-node_modules/
-*.log
-.env
+__pycache__/
+*.py[cod]
+.venv/
+/build/
+/dist/
+*.spec
+BlueIrisViewer-v*.zip
+BlueIrisViewer-v*.tar.gz

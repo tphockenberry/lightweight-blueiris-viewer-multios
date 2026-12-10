@@ -1,18 +1,44 @@
-name: Test portable viewer
-on: [push, pull_request, workflow_dispatch]
+name: Native desktop tests and builds
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  test:
+  build:
     strategy:
+      fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest, ubuntu-latest]
-        node: [22, 24]
+        os: [windows-latest, macos-latest, ubuntu-22.04]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-python@v5
         with:
-          node-version: ${{ matrix.node }}
-      - run: node --test test/*.test.mjs
-      - run: node scripts/build.mjs
+          python-version: '3.12'
+      - name: Install build dependencies
+        run: python -m pip install -r requirements-build.txt
+      - name: Check Tk installation
+        run: python -c "import tkinter; print(tkinter.TkVersion)"
+      - name: Unit tests
+        run: python -m unittest discover -s tests -v
+      - name: Package native viewer
+        run: python -m PyInstaller --noconfirm --clean --windowed --onedir --name BlueIrisViewer viewer.py
+      - name: Archive Windows package
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Compress-Archive -Path dist/BlueIrisViewer -DestinationPath BlueIrisViewer-v0.0.2-windows.zip
+      - name: Archive macOS package
+        if: runner.os == 'macOS'
+        run: ditto -c -k --sequesterRsrc --keepParent dist/BlueIrisViewer.app BlueIrisViewer-v0.0.2-macos.zip
+      - name: Archive Linux package
+        if: runner.os == 'Linux'
+        run: tar -C dist -czf BlueIrisViewer-v0.0.2-linux.tar.gz BlueIrisViewer
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BlueIrisViewer-v0.0.2-${{ runner.os }}
+          path: |
+            BlueIrisViewer-v0.0.2-*.zip
+            BlueIrisViewer-v0.0.2-*.tar.gz
+          if-no-files-found: error
