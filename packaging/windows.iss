@@ -1,0 +1,43 @@
+; Inno Setup 6 — per-user installation, no administrator rights needed.
+#ifndef AppVersion
+  #error AppVersion must be provided with /DAppVersion=x.y.z
+#endif
+#define AppName "Lightweight Blue Iris Viewer"
+#define AppExe "BlueIrisViewer.exe"
+[Setup]
+AppId=LightweightBlueIrisViewerMultiOS
+AppName={#AppName}
+AppVersion={#AppVersion}
+AppPublisher=Lightweight Blue Iris Viewer MultiOS
+AppPublisherURL=https://github.com/tphockenberry/lightweight-blueiris-viewer-multios
+AppSupportURL=https://github.com/tphockenberry/lightweight-blueiris-viewer-multios/issues
+AppUpdatesURL=https://github.com/tphockenberry/lightweight-blueiris-viewer-multios/releases
+DefaultDirName={localappdata}\Programs\BlueIrisViewer
+DefaultGroupName={#AppName}
+DisableProgramGroupPage=yes
+PrivilegesRequired=lowest
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+MinVersion=10.0
+UninstallDisplayIcon={app}\{#AppExe}
+OutputDir=..\release-assets
+OutputBaseFilename=BlueIrisViewer-{#AppVersion}-Windows-x64-Setup
+Compression=lzma2
+SolidCompression=yes
+WizardStyle=modern
+CloseApplications=yes
+RestartApplications=no
+LicenseFile=..\LICENSE
+
+[Tasks]
+Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional shortcuts:"; Flags: unchecked
+
+[Files]
+Source: "..\dist\BlueIrisViewer\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Icons]
+Name: "{userprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"
+Name: "{userdesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
+
+[Run]
+Filename: "{app}\{#AppExe}"; Description: "Launch {#AppName}"; Flags: nowait postinstall skipifsilent

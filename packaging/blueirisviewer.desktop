@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Lightweight Blue Iris Viewer
+Comment=Direct Blue Iris camera wall
+Exec=BlueIrisViewer
+Icon=blueirisviewer
+Terminal=false
+Categories=Utility;

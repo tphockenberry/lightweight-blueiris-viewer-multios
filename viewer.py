@@ -14,7 +14,7 @@ from urllib.error import HTTPError
 from urllib.parse import quote, urlencode, urlsplit, urlunsplit, urljoin
 from urllib.request import Request, build_opener, HTTPRedirectHandler, HTTPSHandler, ProxyHandler
 
-VERSION = "0.0.2"
+VERSION = "0.0.3"
 MAX_FRAME = 8 * 1024 * 1024
 MAX_JSON = 1024 * 1024
 MAX_PIXELS = 32_000_000

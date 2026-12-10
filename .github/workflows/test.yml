@@ -1,17 +1,50 @@
-name: Native desktop tests and builds
+name: Native desktop builds and releases
 on:
   push:
+    branches: [main]
+    tags: ['v*']
   pull_request:
   workflow_dispatch:
+
 permissions:
   contents: read
+
 jobs:
+  version:
+    runs-on: ubuntu-22.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: version
+        shell: bash
+        run: |
+          version=$(python3 -c 'from viewer import VERSION; print(VERSION)')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::Tag must match viewer.VERSION (v$version)"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
   build:
+    needs: version
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest, ubuntu-22.04]
+        include:
+          - os: windows-latest
+            platform: windows-x64
+          - os: macos-15
+            platform: macos-arm64
+          - os: macos-15-intel
+            platform: macos-x64
+          - os: ubuntu-22.04
+            platform: linux-x64
     runs-on: ${{ matrix.os }}
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      PLATFORM: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -25,20 +58,109 @@ jobs:
         run: python -m unittest discover -s tests -v
       - name: Package native viewer
         run: python -m PyInstaller --noconfirm --clean --windowed --onedir --name BlueIrisViewer viewer.py
-      - name: Archive Windows package
+
+      - name: Windows portable ZIP and installer
         if: runner.os == 'Windows'
         shell: pwsh
-        run: Compress-Archive -Path dist/BlueIrisViewer -DestinationPath BlueIrisViewer-v0.0.2-windows.zip
-      - name: Archive macOS package
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force release-assets | Out-Null
+          Copy-Item LICENSE, THIRD_PARTY_NOTICES.md, README.md -Destination dist/BlueIrisViewer
+          $zip = "release-assets/BlueIrisViewer-$env:VERSION-Windows-x64-Portable.zip"
+          Compress-Archive -Path dist/BlueIrisViewer -DestinationPath $zip
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed' }
+          }
+          if (-not (Test-Path $iscc)) { throw 'ISCC.exe not found' }
+          & $iscc "/DAppVersion=$env:VERSION" packaging/windows.iss
+          if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed' }
+          if (-not (Test-Path "release-assets/BlueIrisViewer-$env:VERSION-Windows-x64-Setup.exe")) { throw 'Installer missing' }
+
+      - name: macOS disk image
         if: runner.os == 'macOS'
-        run: ditto -c -k --sequesterRsrc --keepParent dist/BlueIrisViewer.app BlueIrisViewer-v0.0.2-macos.zip
-      - name: Archive Linux package
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets dmg-root
+          ditto dist/BlueIrisViewer.app dmg-root/BlueIrisViewer.app
+          ln -s /Applications dmg-root/Applications
+          cp LICENSE THIRD_PARTY_NOTICES.md README.md dmg-root/
+          hdiutil create -volname "Blue Iris Viewer $VERSION" -srcfolder dmg-root -ov -format UDZO "release-assets/BlueIrisViewer-$VERSION-$PLATFORM.dmg"
+
+      - name: Linux portable archive and AppImage
         if: runner.os == 'Linux'
-        run: tar -C dist -czf BlueIrisViewer-v0.0.2-linux.tar.gz BlueIrisViewer
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          cp LICENSE THIRD_PARTY_NOTICES.md README.md dist/BlueIrisViewer/
+          tar -C dist -czf "release-assets/BlueIrisViewer-$VERSION-Linux-x64-Portable.tar.gz" BlueIrisViewer
+          mkdir -p AppDir/usr/lib
+          cp -a dist/BlueIrisViewer AppDir/usr/lib/
+          cp packaging/AppRun packaging/blueirisviewer.desktop packaging/blueirisviewer.svg AppDir/
+          chmod +x AppDir/AppRun
+          ln -s blueirisviewer.svg AppDir/.DirIcon
+          curl --fail --location --retry 3 -o appimagetool https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage
+          chmod +x appimagetool
+          ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 ./appimagetool --no-appstream AppDir "release-assets/BlueIrisViewer-$VERSION-Linux-x64.AppImage"
+          chmod +x "release-assets/BlueIrisViewer-$VERSION-Linux-x64.AppImage"
+
       - uses: actions/upload-artifact@v4
         with:
-          name: BlueIrisViewer-v0.0.2-${{ runner.os }}
-          path: |
-            BlueIrisViewer-v0.0.2-*.zip
-            BlueIrisViewer-v0.0.2-*.tar.gz
+          name: BlueIrisViewer-${{ env.VERSION }}-${{ matrix.platform }}
+          path: release-assets/*
           if-no-files-found: error
+
+  release:
+    needs: [version, build]
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    concurrency:
+      group: release-${{ needs.version.outputs.version }}
+      cancel-in-progress: false
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: BlueIrisViewer-*
+          path: release-assets
+          merge-multiple: true
+      - name: Publish new version
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          if gh release view "$tag" --json isDraft --jq '.isDraft' > release-state.txt 2>/dev/null; then
+            if [[ "$(cat release-state.txt)" == false ]]; then
+              echo "$tag is already published; leaving it unchanged."
+              exit 0
+            fi
+            echo "::error::An existing draft for $tag needs review before publication."
+            exit 1
+          fi
+          if git rev-parse --verify "refs/tags/$tag" >/dev/null 2>&1; then
+            [[ "$(git rev-list -n 1 "$tag")" == "$GITHUB_SHA" ]] || { echo "::error::Existing tag points to a different commit."; exit 1; }
+          fi
+          expected=(
+            "BlueIrisViewer-$VERSION-Windows-x64-Setup.exe"
+            "BlueIrisViewer-$VERSION-Windows-x64-Portable.zip"
+            "BlueIrisViewer-$VERSION-macos-arm64.dmg"
+            "BlueIrisViewer-$VERSION-macos-x64.dmg"
+            "BlueIrisViewer-$VERSION-Linux-x64-Portable.tar.gz"
+            "BlueIrisViewer-$VERSION-Linux-x64.AppImage"
+          )
+          for file in "${expected[@]}"; do test -s "release-assets/$file"; done
+          (cd release-assets && sha256sum "${expected[@]}" > SHA256SUMS.txt)
+          awk -v tag="$tag" '/^## / { if (found) exit; if ($2 == tag) found=1; next } found { print }' CHANGELOG.md > release-notes.md
+          test -s release-notes.md
+          printf '\n**Packages are unsigned.** Verify SHA256SUMS.txt. Windows: run Setup.exe or extract Portable.zip. macOS: open the DMG for your architecture. Linux: run the AppImage or extract the tar.gz.\n' >> release-notes.md
+          gh release create "$tag" release-assets/* --target "$GITHUB_SHA" --title "Lightweight Blue Iris Viewer $tag" --notes-file release-notes.md

@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.0.3 — automatic releases and installation
+- Publish versioned GitHub Releases only after all build and test jobs succeed; skip existing published versions.
+- Add a per-user Windows x64 Inno Setup installer with Start menu shortcut, optional desktop shortcut and uninstall support.
+- Retain Windows portable ZIP; add macOS Intel/Apple Silicon DMGs and Linux x64 AppImage plus portable tar.gz.
+- Publish SHA-256 checksums and update download instructions. Packages remain unsigned and installer/runtime acceptance testing is outstanding.
+- No changes to camera capture or viewer behavior.
+
 ## v0.0.2 — native desktop preview
 - Replace Node.js/browser/loopback service with a direct Python/Tk desktop client and Pillow image decoding.
 - Port Blue Iris challenge authentication, camera discovery, JPEG/MJPEG, camera wall, focus, layouts, RAM replay, night filters, and feed health.

@@ -1,10 +1,21 @@
 # Lightweight Blue Iris Viewer MultiOS
 
-**v0.0.2 — native desktop preview.** Windows 11 is the primary target; macOS and Linux builds are also configured. This replaces the original v0.0.1 Node/browser architecture. No Java, Node.js, Electron, webview, external browser, local HTTP server or loopback URL is required. The application connects directly to the Blue Iris web server over HTTP(S).
+**v0.0.3 — native desktop preview with automatic releases.** Windows 11 is the primary target; macOS and Linux builds are also configured. This replaces the original v0.0.1 Node/browser architecture. No Java, Node.js, Electron, webview, external browser, local HTTP server or loopback URL is required. The application connects directly to the Blue Iris web server over HTTP(S).
 
 ## Run
 
-Download the platform-specific artifact from the GitHub Actions workflow after a successful build. Extract it and launch BlueIrisViewer.exe (Windows), BlueIrisViewer.app (macOS), or BlueIrisViewer/BlueIrisViewer (Linux). Keep the packaged directory intact. Artifacts are unsigned; platform security warnings may apply. Python and Pillow are included in packaged builds. Linux builds require a compatible glibc and desktop environment.
+Download from [GitHub Releases](https://github.com/tphockenberry/lightweight-blueiris-viewer-multios/releases/latest).
+
+| Platform | Package | How to run |
+| --- | --- | --- |
+| Windows 11 x64 | `*-Windows-x64-Setup.exe` | Run the installer. It installs for the current user without requiring administrator access, creates a Start menu shortcut, and offers an optional desktop shortcut. |
+| Windows 11 x64 | `*-Windows-x64-Portable.zip` | Extract the entire ZIP, then run BlueIrisViewer.exe inside the extracted folder. |
+| macOS Apple Silicon | `*-macos-arm64.dmg` | Open the DMG and drag BlueIrisViewer.app into Applications. |
+| macOS Intel | `*-macos-x64.dmg` | Open the DMG and drag BlueIrisViewer.app into Applications. |
+| Linux x64 | `*-Linux-x64.AppImage` | Make executable (chmod +x filename.AppImage) and launch. |
+| Linux x64 | `*-Linux-x64-Portable.tar.gz` | Extract and launch BlueIrisViewer/BlueIrisViewer. |
+
+Python and Pillow are bundled; no separate runtime installation is needed. Packages are unsigned and not notarized, so operating-system security warnings may appear. Verify the SHA-256 hashes in SHA256SUMS.txt. Linux requires compatible glibc (Ubuntu 22.04 build baseline), a desktop environment and, for AppImage, FUSE support; use the tar.gz if FUSE is unavailable. Portable packages still store preferences in the usual per-user configuration directory, not beside the executable. Uninstalling the Windows app preserves those preferences.
 
 For development, install Python 3.11+ with Tk support, then:
 
@@ -35,7 +46,11 @@ Settings are saved in the OS user configuration directory, excluding passwords. 
     python -m pip install -r requirements-build.txt
     python -m PyInstaller --noconfirm --clean --windowed --onedir --name BlueIrisViewer viewer.py
 
-Build separately on each target OS. The GitHub Actions matrix tests and packages Windows, macOS and Linux. The new desktop interface is not yet validated against a real Blue Iris server or benchmarked against Java. No signed installers are provided. Native GUI interaction, high camera count performance, and macOS/Linux compatibility require acceptance testing.
+Build separately on each target OS. GitHub Actions runs the tests and builds all packages. A push to main or a matching version tag automatically publishes a new GitHub Release only after all four build jobs succeed; published versions are never overwritten. To release a new version, update VERSION in viewer.py and add a corresponding changelog section headed `## vX.Y.Z`, then commit to main (or push the matching tag). The release job creates a tag at the tested commit if it does not already exist. A workflow-dispatch run can retry a failed build. Pull requests do not publish.
+
+To build the Windows installer locally, install Inno Setup 6, build the PyInstaller onedir bundle, copy LICENSE, README.md and THIRD_PARTY_NOTICES.md into dist/BlueIrisViewer, then run ISCC.exe /DAppVersion=0.0.3 packaging/windows.iss. The installer appears in release-assets.
+
+The desktop interface is not yet validated against a real Blue Iris server or benchmarked against Java. Native GUI interaction, high camera count performance, installer installation/uninstallation, and macOS/Linux compatibility require acceptance testing.
 
 ## Historical versions and gaps
 

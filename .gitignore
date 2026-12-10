@@ -3,6 +3,10 @@ __pycache__/
 .venv/
 /build/
 /dist/
+/release-assets/
+/dmg-root/
+/AppDir/
+/appimagetool
 *.spec
 BlueIrisViewer-v*.zip
 BlueIrisViewer-v*.tar.gz

@@ -1,4 +1,6 @@
-# v0.0.2 validation
+# v0.0.3 validation
+
+Packaging-only update: verify the release workflow succeeds, all six packages and SHA256SUMS.txt appear on the tagged release, and reruns do not overwrite it. On a clean Windows 11 machine, install as a standard user, launch from Start, upgrade, and uninstall; verify preferences are preserved and no Python or browser is needed. Test both macOS DMGs and Linux AppImage/portable archive on their target architectures. Unsigned packages may display OS warnings. These manual checks have not yet been performed.
 
 The native rewrite has automated core unit tests and a three-OS build workflow. The workflow must complete successfully before its artifacts are considered built. Test results from the previous Node.js implementation do not validate this rewrite.
 
