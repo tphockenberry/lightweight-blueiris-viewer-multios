@@ -14,7 +14,7 @@ from urllib.error import HTTPError
 from urllib.parse import quote, urlencode, urlsplit, urlunsplit, urljoin
 from urllib.request import Request, build_opener, HTTPRedirectHandler, HTTPSHandler, ProxyHandler
 
-VERSION = "0.0.3"
+VERSION = "0.0.4"
 MAX_FRAME = 8 * 1024 * 1024
 MAX_JSON = 1024 * 1024
 MAX_PIXELS = 32_000_000
@@ -308,7 +308,7 @@ class Engine:
             return self.history.oldest, self.history.size, self.frames, self.bytes, dict(self.errors)
 
 DEFAULTS = {"url": "", "username": "", "ca_file": "", "title": "Lightweight Blue Iris Viewer",
-            "mode": "jpeg", "interval": 450, "quality": 0, "replay": False, "memory": 128,
+            "remember_credentials": True, "mode": "jpeg", "interval": 450, "quality": 0, "replay": False, "memory": 128,
             "minutes": 5, "columns": 0, "rows": 0, "fit": "grid", "resolution": "auto",
             "stall": 5, "day_filter": 0, "night_filter": 100, "night": False, "night_start": "20:00",
             "night_end": "06:00", "brightness": 50, "heartbeat": True, "hidden": [], "geometry": "1000x700"}
@@ -337,6 +337,98 @@ def save_config(config):
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps({k: config[k] for k in DEFAULTS}, indent=2), encoding="utf-8")
     tmp.replace(path)
+
+# Only use an OS credential store; never fall back to plaintext.
+CREDENTIAL_SERVICE = "Lightweight Blue Iris Viewer"
+CREDENTIAL_ACCOUNT = "saved-connection"
+
+def credential_backend():
+    import sys
+    if sys.platform == "win32":
+        from keyring.backends.Windows import WinVaultKeyring
+        return WinVaultKeyring()
+    if sys.platform == "darwin":
+        from keyring.backends.macOS import Keyring
+        return Keyring()
+    if sys.platform.startswith("linux"):
+        from keyring.backends.SecretService import Keyring
+        return Keyring()
+    raise RuntimeError("No supported OS credential store.")
+
+def saved_password(config):
+    if not config.get("remember_credentials") or not config.get("url"):
+        return None
+    raw = credential_backend().get_password(CREDENTIAL_SERVICE, CREDENTIAL_ACCOUNT)
+    if raw is None:
+        return None
+    data = json.loads(raw)
+    if not isinstance(data, dict) or data.get("url") != server_url(config["url"]) or data.get("username") != config["username"]:
+        return None
+    password = data.get("password")
+    return password if isinstance(password, str) else None
+
+def remember_password(config, password):
+    credential_backend().set_password(CREDENTIAL_SERVICE, CREDENTIAL_ACCOUNT,
+        json.dumps({"url": server_url(config["url"]), "username": config["username"], "password": password}))
+
+def forget_password():
+    backend = credential_backend()
+    if backend.get_password(CREDENTIAL_SERVICE, CREDENTIAL_ACCOUNT) is not None:
+        backend.delete_password(CREDENTIAL_SERVICE, CREDENTIAL_ACCOUNT)
+
+def dark_titlebar(window):
+    # Keep native window management; opt into dark decorations on Windows 11.
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+        from ctypes import wintypes
+        window.update_idletasks()
+        ancestor = ctypes.windll.user32.GetAncestor
+        ancestor.argtypes = (wintypes.HWND, wintypes.UINT)
+        ancestor.restype = wintypes.HWND
+        hwnd = ancestor(window.winfo_id(), 2)
+        if not hwnd:
+            return
+        dwm = ctypes.windll.dwmapi.DwmSetWindowAttribute
+        dwm.argtypes = (wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD)
+        dwm.restype = ctypes.c_long
+        enabled = ctypes.c_int(1)
+        if dwm(hwnd, 20, ctypes.byref(enabled), ctypes.sizeof(enabled)) != 0:
+            dwm(hwnd, 19, ctypes.byref(enabled), ctypes.sizeof(enabled))
+        for attr, rgb in ((34, 0x383838), (35, 0x202020), (36, 0xededed)):
+            color = wintypes.DWORD(rgb)
+            dwm(hwnd, attr, ctypes.byref(color), ctypes.sizeof(color))
+    except (OSError, AttributeError, RuntimeError):
+        pass
+
+def dark_theme(root, ttk):
+    bg, panel, field, text, border = "#151515", "#222222", "#101010", "#ededed", "#3d3d3d"
+    root.configure(bg=bg)
+    root.option_add("*TCombobox*Listbox.background", field)
+    root.option_add("*TCombobox*Listbox.foreground", text)
+    root.option_add("*TCombobox*Listbox.selectBackground", "#4a4a4a")
+    root.option_add("*TCombobox*Listbox.selectForeground", text)
+    style = ttk.Style(root)
+    style.theme_use("clam")
+    style.configure(".", background=panel, foreground=text, fieldbackground=field,
+                    bordercolor=border, lightcolor=border, darkcolor=border,
+                    troughcolor=field, selectbackground="#484848", selectforeground=text)
+    style.configure("TButton", padding=(9, 6), background="#303030")
+    style.map("TButton", background=[("pressed", "#171717"), ("active", "#424242")],
+              foreground=[("disabled", "#858585")])
+    style.configure("TEntry", insertcolor=text, padding=5)
+    style.configure("TCombobox", padding=4, arrowcolor=text)
+    style.map("TCombobox", fieldbackground=[("readonly", field)], foreground=[("readonly", text)],
+              selectbackground=[("readonly", field)], selectforeground=[("readonly", text)])
+    style.configure("TNotebook", background=bg, borderwidth=1)
+    style.configure("TNotebook.Tab", background="#292929", padding=(12, 7))
+    style.map("TNotebook.Tab", background=[("selected", "#3b3b3b"), ("active", "#333333")])
+    style.configure("TCheckbutton", indicatorcolor=field)
+    style.map("TCheckbutton", background=[("active", panel)], indicatorcolor=[("selected", "#737373")])
+    style.configure("Horizontal.TScale", background="#303030", troughcolor=field)
+    style.configure("Vertical.TScrollbar", background="#303030", arrowcolor=text)
+    root.after_idle(lambda: dark_titlebar(root))
 
 def is_night(now, start, end):
     if start == end:
@@ -369,7 +461,7 @@ def main():
     from tkinter import ttk, messagebox
     from PIL import ImageTk
     root = tk.Tk()
-    root.configure(bg="#12161b")
+    dark_theme(root, ttk)
     config = load_config()
     root.title(config["title"] + " " + VERSION)
     try:
@@ -378,6 +470,7 @@ def main():
         root.geometry("1000x700")
     engine = None
     pending = None
+    pending_remember = False
     results = queue.Queue()
     hidden = set(config["hidden"])
     focused = ""
@@ -455,6 +548,8 @@ def main():
             persist()
         borderless = not borderless
         root.overrideredirect(borderless)
+        if not borderless:
+            root.after_idle(lambda: dark_titlebar(root))
 
     def layout():
         if not tiles:
@@ -478,7 +573,8 @@ def main():
                 x, y, tw, th = (w-sw)/2+rx*sw, (h-sh)/2+ry*sh, rw*sw, rh*sh
             else:
                 x, y, tw, th = (index%cols)*w/cols, (index//cols)*h/rows, w/cols, h/rows
-            tile["frame"].place(x=int(x), y=int(y), width=max(1,int(tw)), height=max(1,int(th)))
+            gap = 2 if not focused else 0
+            tile["frame"].place(x=int(x)+gap, y=int(y)+gap, width=max(1,int(tw)-2*gap), height=max(1,int(th)-2*gap))
             mode = config["resolution"]
             widths[ident] = 0 if mode == "native" else min(camera["width"], 1920, max(64, int(w if mode == "wall" else tw)))
         if engine:
@@ -496,14 +592,16 @@ def main():
         if engine:
             for camera in engine.cameras:
                 ident = camera["id"]
-                f = tk.Frame(wall, bg="#333333", bd=1)
-                name = tk.Label(f, text=camera["name"], anchor="w", fg="white", bg="#242a31")
-                name.pack(fill="x")
+                f = tk.Frame(wall, bg="#101010", highlightbackground="#393939", highlightthickness=1)
+                header = tk.Frame(f, bg="#242424")
+                header.pack(fill="x")
+                health = tk.Label(header, text="Waiting for frame", anchor="e", fg="#b5b5b5", bg="#242424", padx=7, pady=4)
+                health.pack(side="right")
+                name = tk.Label(header, text=camera["name"], anchor="w", fg="#ededed", bg="#242424", padx=7, pady=4)
+                name.pack(side="left", fill="x", expand=True)
                 picture = tk.Label(f, bg="black", bd=0)
                 picture.pack(expand=True, fill="both")
-                health = tk.Label(f, text="Waiting for frame", anchor="w", fg="#dddddd", bg="#242a31")
-                health.pack(fill="x")
-                for widget in (f, name, picture, health):
+                for widget in (f, header, name, picture, health):
                     widget.bind("<Button-1>", lambda e, i=ident: focus(i))
                 tiles[ident] = {"frame": f, "picture": picture, "health": health, "camera": camera,
                                 "photo": None, "stamp": None}
@@ -522,10 +620,10 @@ def main():
         rebuild()
         stats.set("")
         slider.configure(state="disabled")
-        message.set("Disconnected. Replay and active credentials cleared.")
+        message.set("Disconnected. Replay and active session cleared.")
 
-    def connect(candidate, password):
-        nonlocal pending
+    def connect(candidate, password, store=False):
+        nonlocal pending, pending_remember
         disconnect()
         try:
             new = Engine(candidate, password)
@@ -533,6 +631,7 @@ def main():
             messagebox.showerror("Connection error", str(error), parent=root)
             return
         pending = new
+        pending_remember = store
         message.set("Connecting to Blue Iris...")
         def worker():
             try:
@@ -546,7 +645,9 @@ def main():
     def settings():
         nonlocal hidden
         dialog = tk.Toplevel(root)
+        dialog.configure(bg="#151515")
         dialog.title("Viewer settings")
+        dark_titlebar(dialog)
         dialog.transient(root)
         dialog.grab_set()
         dialog.columnconfigure(0, weight=1)
@@ -580,6 +681,8 @@ def main():
         field(a,4,"mode","Transport",("jpeg","mjpeg"))
         field(a,5,"interval","Capture interval (ms)")
         field(a,6,"quality","JPEG quality (0 = server)")
+        check(a,7,"remember_credentials","Remember credentials and connect at startup")
+        ttk.Label(a,text="Leave password blank to reuse a saved password for this server/account.", wraplength=340).grid(row=8,column=0,columnspan=2,sticky="w",pady=5)
         b = tab("Display")
         field(b,0,"title","Window title")
         field(b,1,"columns","Columns (0 = auto)")
@@ -600,7 +703,7 @@ def main():
         field(c,8,"brightness","Night brightness (%)")
         d = tab("Cameras")
         if engine:
-            canvas = tk.Canvas(d, width=360, height=240, highlightthickness=0)
+            canvas = tk.Canvas(d, width=360, height=240, bg="#222222", highlightthickness=0)
             scroll = ttk.Scrollbar(d, orient="vertical", command=canvas.yview)
             canvas.configure(yscrollcommand=scroll.set)
             canvas.pack(side="left", fill="both", expand=True)
@@ -637,18 +740,34 @@ def main():
                         raise ValueError("Night schedule must use HH:MM.")
                 if reconnect:
                     candidate["url"] = server_url(candidate["url"])
-                elif any(candidate[k] != config[k] for k in ("url","username","ca_file","mode","interval","quality","replay","memory","minutes")):
+                elif any(candidate[k] != config[k] for k in ("url","username","ca_file","mode","interval","quality","replay","memory","minutes","remember_credentials")):
                     raise ValueError("Use Connect / Reconnect to apply connection or capture changes.")
             except ValueError as error:
                 messagebox.showerror("Invalid settings",str(error),parent=dialog)
                 return
+            password = variables["password"].get()
+            if reconnect:
+                if candidate["remember_credentials"] and not password:
+                    try:
+                        stored = saved_password(candidate)
+                        if stored is not None:
+                            password = stored
+                    except Exception:
+                        if not messagebox.askyesno("Credential store unavailable",
+                                "Saved credentials could not be read. Try connecting with an empty password?", parent=dialog):
+                            return
+                elif not candidate["remember_credentials"]:
+                    try:
+                        forget_password()
+                    except Exception:
+                        messagebox.showwarning("Credential store unavailable",
+                            "Automatic login will be disabled, but the old credential could not be removed. Remove it manually from your OS credential store.", parent=dialog)
             for ident,v in checks.items():
                 if v.get():
                     hidden.discard(ident)
                 else:
                     hidden.add(ident)
             candidate["hidden"] = sorted(hidden)
-            password = variables["password"].get()
             variables["password"].set("")
             config.update(candidate)
             focused = ""
@@ -656,7 +775,7 @@ def main():
             persist()
             dialog.destroy()
             if reconnect:
-                connect(candidate,password)
+                connect(candidate,password,store=candidate["remember_credentials"])
             else:
                 layout()
         buttons = ttk.Frame(dialog, padding=8)
@@ -685,7 +804,7 @@ def main():
     wall.bind("<Configure>",lambda e:layout())
 
     def tick():
-        nonlocal engine,pending
+        nonlocal engine,pending,pending_remember
         if closing:
             return
         try:
@@ -702,6 +821,14 @@ def main():
                     engine = new
                     rebuild()
                     message.set("Connected · " + config["mode"].upper())
+                    if pending_remember:
+                        try:
+                            remember_password(new.config, new.client.password)
+                        except Exception:
+                            message.set("Connected · password could not be saved")
+                            messagebox.showwarning("Credential store unavailable",
+                                "Connected successfully, but the password could not be saved securely. Automatic login may not be available. No plaintext password was saved.", parent=root)
+                    pending_remember = False
         except queue.Empty:
             pass
         now = time.monotonic()
@@ -723,7 +850,7 @@ def main():
                 if frame is None:
                     tile["picture"].configure(image="")
                     tile["photo"] = tile["stamp"] = None
-                    tile["health"].configure(text="No retained frame" if target is not None else errors.get(ident,"Waiting for frame"))
+                    tile["health"].configure(text="No retained frame" if target is not None else errors.get(ident,"Waiting for frame"), fg="#c9a16c")
                     continue
                 stamp,data = frame
                 picture = tile["picture"]
@@ -742,9 +869,10 @@ def main():
                     except Exception:
                         picture.configure(image="")
                         tile["photo"] = None
-                        tile["health"].configure(text="Invalid or oversized image")
+                        tile["health"].configure(text="Invalid or oversized image", fg="#ed9292")
                         continue
-                tile["health"].configure(text="REPLAY" if target is not None else errors.get(ident,"Stalled" if now-stamp > config["stall"] else "LIVE"))
+                status = "REPLAY" if target is not None else errors.get(ident,"Stalled" if now-stamp > config["stall"] else "LIVE")
+                tile["health"].configure(text=status, fg="#9dd6aa" if status == "LIVE" else "#b8cce6" if status == "REPLAY" else "#e2b47c")
         root.after(100,tick)
     def close():
         nonlocal closing
@@ -752,9 +880,20 @@ def main():
         persist()
         disconnect()
         root.destroy()
+    def startup():
+        if config.get("url") and config.get("remember_credentials"):
+            try:
+                password = saved_password(config)
+                if password is not None:
+                    connect(config.copy(), password)
+                    return
+            except Exception:
+                message.set("Saved credentials unavailable. Open Settings to connect.")
+        settings()
+
     root.protocol("WM_DELETE_WINDOW",close)
     root.after(100,tick)
-    root.after(200,settings)
+    root.after(200,startup)
     root.mainloop()
 
 if __name__ == "__main__":

@@ -57,7 +57,7 @@ jobs:
       - name: Unit tests
         run: python -m unittest discover -s tests -v
       - name: Package native viewer
-        run: python -m PyInstaller --noconfirm --clean --windowed --onedir --name BlueIrisViewer viewer.py
+        run: python -m PyInstaller --noconfirm --clean --windowed --onedir --name BlueIrisViewer --collect-submodules keyring.backends --copy-metadata keyring viewer.py
 
       - name: Windows portable ZIP and installer
         if: runner.os == 'Windows'

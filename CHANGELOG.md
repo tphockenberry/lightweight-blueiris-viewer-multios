@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.0.4 — dark UI and remembered sign-in
+- Apply a dark grayscale theme to the viewer and settings, including Windows 11 native title bars and camera borders.
+- Merge camera name and right-aligned live/replay/error status into a single top header; remove the bottom status bar.
+- Remember credentials in the operating system's credential store after successful connection; automatically connect on startup when the saved server and username match.
+- Provide an opt-out and credential removal; preserve manual connection if the OS credential store is unavailable. Never persist passwords in settings.json.
+- Add credential handling unit tests; retain all existing platform packaging and release automation.
+
 ## v0.0.3 — automatic releases and installation
 - Publish versioned GitHub Releases only after all build and test jobs succeed; skip existing published versions.
 - Add a per-user Windows x64 Inno Setup installer with Start menu shortcut, optional desktop shortcut and uninstall support.

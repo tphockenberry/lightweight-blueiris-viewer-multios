@@ -1,4 +1,8 @@
-# v0.0.3 validation
+# v0.0.4 validation
+
+Verify dark Windows 11 title bars, settings controls, single camera headers, focus, full screen and readable feed statuses. Test a successful remembered connection, restart without entering credentials, a different server/user, incorrect password, disable remembering, unavailable/locked credential store, and upgrade from v0.0.3. Confirm settings.json contains no password. The credential tests use a mocked OS backend; actual vault and GUI behavior require manual validation.
+
+## v0.0.3 packaging validation
 
 Packaging-only update: verify the release workflow succeeds, all six packages and SHA256SUMS.txt appear on the tagged release, and reruns do not overwrite it. On a clean Windows 11 machine, install as a standard user, launch from Start, upgrade, and uninstall; verify preferences are preserved and no Python or browser is needed. Test both macOS DMGs and Linux AppImage/portable archive on their target architectures. Unsigned packages may display OS warnings. These manual checks have not yet been performed.
 
