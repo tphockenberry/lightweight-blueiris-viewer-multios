@@ -1,4 +1,4 @@
 @echo off
 cd /d "%~dp0"
-py -3 viewer.py
+cargo run --release
 if errorlevel 1 pause

@@ -1,3 +1,9 @@
+# v0.1.0 validation
+
+Rust migration: `cargo test --all-targets` and release compilation run on all four CI targets. Real-server acceptance is separate. Compare v0.0.4 and v0.1.0 using the same 4/8/16/32 cameras, resolution, JPEG/MJPEG mode, replay budget and interval; record CPU, resident memory, GPU memory/utilization, frame cadence, startup time and installed size. Verify TLS/private CA, session recovery, cancellation on hide/disconnect, focus, replay, geometry, dark headers, shortcuts, filters, saved credentials and Python-version upgrades. Verify Windows installer removes old `_internal` runtime without deleting user preferences. Check real vault migration separately on every OS; re-enter passwords if the earlier credential namespace is inaccessible. No local Rust compilation, live Blue Iris tests or benchmark were performed during initial migration.
+
+## Previous validation
+
 # v0.0.4 validation
 
 Verify dark Windows 11 title bars, settings controls, single camera headers, focus, full screen and readable feed statuses. Test a successful remembered connection, restart without entering credentials, a different server/user, incorrect password, disable remembering, unavailable/locked credential store, and upgrade from v0.0.3. Confirm settings.json contains no password. The credential tests use a mocked OS backend; actual vault and GUI behavior require manual validation.

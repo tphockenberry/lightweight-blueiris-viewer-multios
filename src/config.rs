@@ -1,0 +1,105 @@
+use serde::{Deserialize, Serialize};
+use std::{collections::HashSet, path::PathBuf, io::Write};
+use reqwest::Url;
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Config {
+    pub url: String, pub username: String, pub ca_file: String, pub title: String,
+    pub remember_credentials: bool, pub mode: String, pub interval: u64, pub quality: u32,
+    pub replay: bool, pub memory: usize, pub minutes: u64, pub columns: usize, pub rows: usize,
+    pub fit: String, pub resolution: String, pub stall: u64, pub day_filter: u8, pub night_filter: u8,
+    pub night: bool, pub night_start: String, pub night_end: String, pub brightness: u8,
+    pub heartbeat: bool, pub hidden: HashSet<String>, pub geometry: String,
+}
+impl Default for Config {
+    fn default() -> Self {
+        Self { url: String::new(), username: String::new(), ca_file: String::new(),
+            title: "Lightweight Blue Iris Viewer".into(), remember_credentials: true,
+            mode: "jpeg".into(), interval: 450, quality: 0, replay: false, memory: 128,
+            minutes: 5, columns: 0, rows: 0, fit: "grid".into(), resolution: "auto".into(),
+            stall: 5, day_filter: 0, night_filter: 100, night: false, night_start: "20:00".into(),
+            night_end: "06:00".into(), brightness: 50, heartbeat: true,
+            hidden: HashSet::new(), geometry: "1000x700".into() }
+    }
+}
+pub fn server_url(value: &str) -> Result<Url, String> {
+    let mut u = Url::parse(value.trim()).map_err(|_| "Enter a valid HTTP(S) server URL.")?;
+    if !matches!(u.scheme(), "http" | "https") || u.host_str().is_none() ||
+        !u.username().is_empty() || u.password().is_some() || u.query().is_some() || u.fragment().is_some() {
+        return Err("Use HTTP(S), without embedded credentials, query or fragment.".into());
+    }
+    if !u.path().ends_with('/') {
+        let path = format!("{}/", u.path());
+        u.set_path(&path);
+    }
+    Ok(u)
+}
+pub fn valid_time(s: &str) -> bool {
+    s.len() == 5 && chrono::NaiveTime::parse_from_str(s, "%H:%M").is_ok()
+}
+pub fn is_night(now: &str, start: &str, end: &str) -> bool {
+    if start == end { false } else if start < end { start <= now && now < end } else { now >= start || now < end }
+}
+impl Config {
+    pub fn path() -> Result<PathBuf, String> {
+        Ok(dirs::config_dir().ok_or("No user configuration directory.")?.join("lightweight-blueiris-viewer/settings.json"))
+    }
+    pub fn load() -> (Self, Option<String>) {
+        let result = Self::path().and_then(|p| match std::fs::read(p) {
+            Ok(raw) => serde_json::from_slice::<Self>(&raw).map_err(|_| "Settings could not be parsed; defaults loaded.".into()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(_) => Err("Settings could not be read; defaults loaded.".into()),
+        });
+        match result { Ok(mut c) => { c.clamp(); (c, None) }, Err(e) => (Self::default(), Some(e)) }
+    }
+    pub fn clamp(&mut self) {
+        self.interval = self.interval.clamp(50, 60000); self.quality = self.quality.min(100);
+        self.memory = self.memory.clamp(16,512); self.minutes = self.minutes.clamp(1,60);
+        self.columns = self.columns.min(64); self.rows = self.rows.min(64); self.stall = self.stall.clamp(1,600);
+        self.day_filter = self.day_filter.min(100); self.night_filter = self.night_filter.min(100);
+        self.brightness = self.brightness.min(100);
+    }
+    pub fn save(&self) -> Result<(), String> {
+        let path = Self::path()?;
+        let dir = path.parent().ok_or("Invalid settings path.")?;
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        let mut tmp = tempfile::NamedTempFile::new_in(dir).map_err(|e| e.to_string())?;
+        serde_json::to_writer_pretty(tmp.as_file_mut(), self).map_err(|e| e.to_string())?;
+        tmp.flush().map_err(|e| e.to_string())?;
+        tmp.persist(path).map_err(|e| e.to_string())?;
+        Ok(())
+    }
+    pub fn same_capture(&self, b: &Self) -> bool {
+        self.url == b.url && self.username == b.username && self.ca_file == b.ca_file &&
+        self.mode == b.mode && self.interval == b.interval && self.quality == b.quality &&
+        self.replay == b.replay && self.memory == b.memory && self.minutes == b.minutes &&
+        self.remember_credentials == b.remember_credentials
+    }
+    pub fn window_geometry(&self) -> ([f32;2], Option<[f32;2]>) {
+        let g = self.geometry.trim();
+        let Some((w, rest)) = g.split_once('x') else { return ([1000.,700.],None) };
+        let end = rest.find(['+','-']).unwrap_or(rest.len());
+        let size = [w.parse::<f32>().unwrap_or(1000.).clamp(400.,10000.),
+            rest[..end].parse::<f32>().unwrap_or(700.).clamp(260.,10000.)];
+        let pos = &rest[end..];
+        let xy = pos.get(1..).and_then(|s| s.find(['+','-'])).and_then(|i| {
+            let (x,y) = pos.split_at(i+1);
+            Some([x.parse::<f32>().ok()?,y.parse::<f32>().ok()?])
+        });
+        (size,xy)
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test] fn legacy_settings() {
+        let c: Config = serde_json::from_str(r#"{"url":"https://example.test/bi","username":"viewer","hidden":["a"],"geometry":"900x600-10+20","password":"do not retain"}"#).unwrap();
+        assert_eq!(c.window_geometry(),([900.,600.],Some([-10.,20.])));
+        assert!(c.hidden.contains("a")); assert!(c.remember_credentials);
+        assert!(!serde_json::to_string(&c).unwrap().contains("password"));
+        assert_eq!(server_url(&c.url).unwrap().as_str(),"https://example.test/bi/");
+        assert!(server_url("http://a:b@example.test/").is_err());
+        assert!(is_night("23:00","20:00","06:00"));
+    }
+}

@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.1.0 — native Rust migration
+- Replace the Python/Tkinter/Pillow runtime with Rust, egui/eframe, wgpu, Tokio and reqwest.
+- Port direct challenge login, camera discovery, JPEG/MJPEG, bounded RAM replay, dark camera headers, grid/server layouts, focus, settings, night tint, and OS credential storage.
+- Use a bounded parallel decoder pool, GPU texture reuse and cancellable asynchronous camera acquisition.
+- Preserve the prior settings path/schema, credential payload and installer identity; older vault entries may require one-time password re-entry.
+- Switch the four-platform build matrix to Cargo; retain installer, portable archives, DMGs, AppImage, checksums and automatic release gating.
+- Add Rust protocol/parser, replay, config migration, credential payload and decoding tests. Live-server behavior, UI parity and performance remain unverified until acceptance testing.
+
 ## v0.0.4 — dark UI and remembered sign-in
 - Apply a dark grayscale theme to the viewer and settings, including Windows 11 native title bars and camera borders.
 - Merge camera name and right-aligned live/replay/error status into a single top header; remove the bottom status bar.
