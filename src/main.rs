@@ -6,6 +6,8 @@ mod credentials;
 mod decoder;
 mod engine;
 mod replay;
+mod diagnostics;
+mod vault_worker;
 use eframe::egui;
 fn main()->eframe::Result {
     let (config,warning)=config::Config::load();
@@ -13,6 +15,15 @@ fn main()->eframe::Result {
     let mut viewport=egui::ViewportBuilder::default().with_inner_size(size).with_min_inner_size([400.,260.]);
     if let Some(pos)=pos{viewport=viewport.with_position(pos)}
     let title=format!("{} {}",config.title,env!("CARGO_PKG_VERSION"));
-    let options=eframe::NativeOptions{viewport,renderer:eframe::Renderer::Wgpu,..Default::default()};
-    eframe::run_native(&title,options,Box::new(move|cc|Ok(Box::new(app::App::new(cc,config,warning)))))
+    let glow=std::env::args().any(|a|a=="--glow");
+    let viewport=viewport.with_fullscreen(config.startup_fullscreen);
+    let options=eframe::NativeOptions{viewport,renderer:if glow{eframe::Renderer::Glow}else{eframe::Renderer::Wgpu},..Default::default()};
+    let result=eframe::run_native(&title,options,Box::new(move|cc|Ok(Box::new(app::App::new(cc,config,warning)))));
+    if result.is_err()&&!glow{
+        // Start a new process because a native event loop cannot reliably be recreated.
+        if let Ok(exe)=std::env::current_exe(){
+            if std::process::Command::new(exe).arg("--glow").spawn().is_ok(){return Ok(())}
+        }
+    }
+    result
 }

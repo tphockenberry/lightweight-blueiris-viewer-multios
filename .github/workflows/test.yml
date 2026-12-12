@@ -26,6 +26,14 @@ jobs:
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Resolve one dependency lock for all platforms
+        run: cargo generate-lockfile
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cargo-lock
+          path: Cargo.lock
+          if-no-files-found: error
 
   build:
     needs: version
@@ -48,11 +56,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: actions/download-artifact@v4
+        with:
+          name: cargo-lock
+          path: .
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.platform }}
       - name: Linux build libraries
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y pkg-config libdbus-1-dev libxkbcommon-dev libwayland-dev libgl1-mesa-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev libvulkan-dev
-      - name: Resolve dependencies and test
-        run: cargo test --all-targets
+      - name: Rust lint
+        run: cargo clippy --locked --all-targets
+      - name: Unit and integration tests
+        run: cargo test --locked --all-targets
       - name: Build native executable
         run: cargo build --release --locked
       - name: Stage Windows binary

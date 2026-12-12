@@ -11,6 +11,10 @@ pub struct Config {
     pub fit: String, pub resolution: String, pub stall: u64, pub day_filter: u8, pub night_filter: u8,
     pub night: bool, pub night_start: String, pub night_end: String, pub brightness: u8,
     pub heartbeat: bool, pub hidden: HashSet<String>, pub geometry: String,
+    pub profile: String, pub grid_fps: u32, pub focus_fps: u32, pub background_fps: u32,
+    pub resolution_cap: u32, pub pause_minimized: bool, pub auto_hide_seconds: u32,
+    pub camera_gap: u32, pub header_height: u32, pub show_metrics: bool,
+    pub always_on_top: bool, pub startup_fullscreen: bool, pub start_with_windows: bool,
 }
 impl Default for Config {
     fn default() -> Self {
@@ -20,7 +24,11 @@ impl Default for Config {
             minutes: 5, columns: 0, rows: 0, fit: "grid".into(), resolution: "auto".into(),
             stall: 5, day_filter: 0, night_filter: 100, night: false, night_start: "20:00".into(),
             night_end: "06:00".into(), brightness: 50, heartbeat: true,
-            hidden: HashSet::new(), geometry: "1000x700".into() }
+            hidden: HashSet::new(), geometry: "1000x700".into(),
+            profile: "legacy".into(), grid_fps: 5, focus_fps: 15, background_fps: 2,
+            resolution_cap: 1920, pause_minimized: true, auto_hide_seconds: 0,
+            camera_gap: 4, header_height: 25, show_metrics: false,
+            always_on_top: false, startup_fullscreen: false, start_with_windows: false }
     }
 }
 pub fn server_url(value: &str) -> Result<Url, String> {
@@ -59,6 +67,15 @@ impl Config {
         self.columns = self.columns.min(64); self.rows = self.rows.min(64); self.stall = self.stall.clamp(1,600);
         self.day_filter = self.day_filter.min(100); self.night_filter = self.night_filter.min(100);
         self.brightness = self.brightness.min(100);
+        self.grid_fps=self.grid_fps.clamp(1,30); self.focus_fps=self.focus_fps.clamp(1,30);
+        self.background_fps=self.background_fps.clamp(1,30); self.resolution_cap=self.resolution_cap.clamp(320,1920);
+        self.auto_hide_seconds=self.auto_hide_seconds.min(120); self.camera_gap=self.camera_gap.min(24); self.header_height=self.header_height.clamp(18,48);
+        if !matches!(self.profile.as_str(),"legacy"|"eco"|"balanced"|"performance"|"custom"){self.profile="legacy".into();}
+        if !matches!(self.mode.as_str(),"jpeg"|"mjpeg"){self.mode="jpeg".into();}
+        if !matches!(self.fit.as_str(),"grid"|"server"|"fill"){self.fit="grid".into();}
+        if !matches!(self.resolution.as_str(),"auto"|"wall"|"native"){self.resolution="auto".into();}
+        if !valid_time(&self.night_start){self.night_start="20:00".into();}
+        if !valid_time(&self.night_end){self.night_end="06:00".into();}
     }
     pub fn save(&self) -> Result<(), String> {
         let path = Self::path()?;
@@ -74,7 +91,22 @@ impl Config {
         self.url == b.url && self.username == b.username && self.ca_file == b.ca_file &&
         self.mode == b.mode && self.interval == b.interval && self.quality == b.quality &&
         self.replay == b.replay && self.memory == b.memory && self.minutes == b.minutes &&
-        self.remember_credentials == b.remember_credentials
+        self.remember_credentials == b.remember_credentials && self.profile == b.profile &&
+        self.grid_fps == b.grid_fps && self.focus_fps == b.focus_fps && self.background_fps == b.background_fps &&
+        self.resolution_cap == b.resolution_cap && self.pause_minimized == b.pause_minimized
+    }
+    pub fn capture_interval(&self, focused: bool, background: bool) -> std::time::Duration {
+        if self.profile == "legacy" {
+            return std::time::Duration::from_millis(self.interval + if background {1000} else {0});
+        }
+        let (grid,focus,bg)=match self.profile.as_str(){
+            "eco"=>(2,10,1), "balanced"=>(5,15,2), "performance"=>(15,30,5),
+            _=>(self.grid_fps,self.focus_fps,self.background_fps),
+        };
+        std::time::Duration::from_millis(1000 / u64::from(if focused{focus}else if background{bg}else{grid}).max(1))
+    }
+    pub fn pixel_cap(&self)->u32{
+        match self.profile.as_str(){"eco"=>1280,"performance"|"balanced"=>1920,"custom"=>self.resolution_cap,_=>1920}
     }
     pub fn window_geometry(&self) -> ([f32;2], Option<[f32;2]>) {
         let g = self.geometry.trim();
@@ -101,5 +133,7 @@ mod tests {
         assert_eq!(server_url(&c.url).unwrap().as_str(),"https://example.test/bi/");
         assert!(server_url("http://a:b@example.test/").is_err());
         assert!(is_night("23:00","20:00","06:00"));
+        assert_eq!(c.capture_interval(false,false).as_millis(),450);
+        let mut c=c;c.profile="balanced".into();assert_eq!(c.capture_interval(true,false).as_millis(),66);assert_eq!(c.capture_interval(false,true).as_millis(),500);
     }
 }

@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.1.1 — performance, reliability and interface refinement
+- Add adaptive FPS profiles and custom capture rates, DPI-aware requests and texture sizing, minimized-window capture policy, and event-triggered frame updates.
+- Replace queued decoder jobs with newer frames per camera, prioritize focus, and invalidate stale render state across replay, focus and disconnect.
+- Add compact toolbar, optional control auto-hide, camera context menu, adjustable spacing and header height, always-on-top, startup fullscreen and Windows startup registration.
+- Add optional low-frequency process and camera metrics, bounded status-event log and sanitized diagnostic export.
+- Move credential operations to a serialized worker and retry transient initial connection failures; add OpenGL fallback and reduce redundant settings writes.
+- Retain existing installer and platform releases; add Cargo caching, clippy and a shared per-workflow lockfile. Cross-platform/manual acceptance and benchmarks remain outstanding.
+
 ## v0.1.0 — native Rust migration
 - Replace the Python/Tkinter/Pillow runtime with Rust, egui/eframe, wgpu, Tokio and reqwest.
 - Port direct challenge login, camera discovery, JPEG/MJPEG, bounded RAM replay, dark camera headers, grid/server layouts, focus, settings, night tint, and OS credential storage.

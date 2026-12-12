@@ -1,3 +1,18 @@
+# v0.1.1 validation
+
+Automated checks: Rust unit tests, clippy and release build on four platform targets. Shared dependency lock artifact is generated per workflow; no locally generated lock was available. Validate on Windows 11 with real cameras:
+- Exercise Legacy/Eco/Balanced/Performance/Custom; compare FPS, CPU, RAM, network and decode metrics under identical 4/8/16/32-camera workloads; measure idle and minimized behavior with replay on/off.
+- Rapid focus, hide, replay seek, return live, reconnect, and disconnect; verify no stale frame is painted.
+- Simulate Blue Iris restart, server unavailability, authentication expiry, bad JPEG and sleep/resume. Check manual disconnect halts retries.
+- Verify remembered credentials, vault unavailable, rapid reconnect, and opt-out/forget; a running OS credential operation cannot be cancelled.
+- Exercise dark UI, context menus, spacing, controls auto-hide, fullscreen, always-on-top and Windows startup registration; test OpenGL fallback explicitly with --glow.
+- Check diagnostic export contains no secret, URL, username or session token; metrics are aggregate payload/texture counters, not wire bandwidth or actual GPU utilization.
+- Install/upgrade/uninstall on Windows and launch macOS/Linux packages. Verify existing settings remain intact.
+
+No local Cargo toolchain or real Blue Iris server was available. Native scaled JPEG decoding, comprehensive monitor placement validation, live GPU utilization, persistent rotating logs and full benchmark suite remain follow-up work.
+
+## Prior validation
+
 # v0.1.0 validation
 
 Rust migration: `cargo test --all-targets` and release compilation run on all four CI targets. Real-server acceptance is separate. Compare v0.0.4 and v0.1.0 using the same 4/8/16/32 cameras, resolution, JPEG/MJPEG mode, replay budget and interval; record CPU, resident memory, GPU memory/utilization, frame cadence, startup time and installed size. Verify TLS/private CA, session recovery, cancellation on hide/disconnect, focus, replay, geometry, dark headers, shortcuts, filters, saved credentials and Python-version upgrades. Verify Windows installer removes old `_internal` runtime without deleting user preferences. Check real vault migration separately on every OS; re-enter passwords if the earlier credential namespace is inaccessible. No local Rust compilation, live Blue Iris tests or benchmark were performed during initial migration.

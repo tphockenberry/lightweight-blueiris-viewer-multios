@@ -1,6 +1,6 @@
 [package]
 name = "blueiris-viewer"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 license = "MIT"
 description = "Native cross-platform Blue Iris camera wall"
@@ -10,7 +10,7 @@ name = "BlueIrisViewer"
 path = "src/main.rs"
 
 [dependencies]
-eframe = { version = "=0.31.1", default-features = false, features = ["default_fonts", "wgpu", "x11", "wayland"] }
+eframe = { version = "=0.31.1", default-features = false, features = ["default_fonts", "wgpu", "glow", "x11", "wayland"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-native-roots", "json", "stream"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "sync"] }
 tokio-util = { version = "0.7", features = ["rt"] }
@@ -24,6 +24,7 @@ dirs = "6"
 tempfile = "3"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 zeroize = "1"
+sysinfo = { version = "0.33", default-features = false, features = ["system"] }
 keyring = { version = "=3.6.3", features = ["windows-native", "apple-native", "sync-secret-service", "crypto-rust"] }
 
 [target.'cfg(windows)'.dependencies]

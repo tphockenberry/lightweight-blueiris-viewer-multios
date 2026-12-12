@@ -1,6 +1,6 @@
 # Lightweight Blue Iris Viewer MultiOS
 
-**v0.1.0 — Rust native desktop migration.** Windows 11 is the primary target; macOS and Linux builds are also configured. This replaces the original v0.0.1 Node/browser architecture. No Java, Node.js, Electron, webview, external browser, local HTTP server or loopback URL is required. The application connects directly to the Blue Iris web server over HTTP(S).
+**v0.1.1 — performance, reliability and interface refinement.** Windows 11 is the primary target; macOS and Linux builds are also configured. This replaces the original v0.0.1 Node/browser architecture. No Java, Node.js, Electron, webview, external browser, local HTTP server or loopback URL is required. The application connects directly to the Blue Iris web server over HTTP(S).
 
 ## Run
 
@@ -36,16 +36,24 @@ Replay is disabled by default. When enabled, defaults are 128 MiB and five minut
 
 Settings are saved in the OS user configuration directory, excluding passwords. History and active credentials are cleared on disconnect; remembered credentials remain in the OS credential store until disabled or replaced. Disconnect does not auto-reconnect during the same session; network work is cancellable. The viewer does not listen on any local port.
 
+## Performance and desktop options
+
+Choose Legacy (preserves the earlier capture interval), Eco (2/10/1 FPS grid/focus/background), Balanced (5/15/2), Performance (15/30/5), or Custom. These are target rates; actual rates depend on the server and transport. MJPEG continues receiving its stream at server speed. Display-size requests account for DPI; native resolution mode requests the original source. When minimized, rendering stops and capture pauses unless replay is enabled or the option is disabled.
+
+Right-click a camera to focus, hide or refresh its displayed image. Display settings provide adjustable spacing/header height, optional control auto-hide, always-on-top, startup fullscreen and Windows per-user startup registration. Move the mouse or press O to reveal controls. Performance settings can display process CPU, RAM, aggregate camera capture/texture rate, JPEG payload throughput, average decode time, superseded jobs and uptime. GPU utilization is not estimated. Export diagnostics from the statistics bar; the bounded event log contains only fixed status labels, no server URLs, credentials or session tokens. The default renderer is wgpu; launch with --glow to use OpenGL, or the app attempts a separate OpenGL process if wgpu returns an error.
+
+Credential-store access is performed on a serialized background worker. An already executing OS vault operation cannot be interrupted, but obsolete queued operations are skipped. Stored credentials may need one-time re-entry after migration. Uncheck remember credentials to forget them; manual connection remains available. Failed startup network connections retry with backoff until disconnected.
+
 ## Test and build
 
     cargo test --all-targets
     cargo build --release --locked
 
-The first build resolves dependencies and generates Cargo.lock; keep that file for reproducible subsequent builds.
+CI resolves one Cargo.lock per run and shares it across the platform jobs; the lock is downloadable as a workflow artifact. The repository does not yet contain a committed lockfile, so separate workflow runs may resolve newer compatible dependencies.
 
 Build separately on each target OS. GitHub Actions runs the tests and builds all packages. A push to main or a matching version tag automatically publishes a new GitHub Release only after all four build jobs succeed; published versions are never overwritten. To release a new version, update the package version in Cargo.toml and add a corresponding changelog section headed `## vX.Y.Z`, then commit to main (or push the matching tag). The release job creates a tag at the tested commit if it does not already exist. A workflow-dispatch run can retry a failed build. Pull requests do not publish.
 
-To build the Windows installer locally, install Inno Setup 6, build the Cargo release executable, place BlueIrisViewer.exe in dist/BlueIrisViewer, copy LICENSE, README.md and THIRD_PARTY_NOTICES.md into dist/BlueIrisViewer, then run ISCC.exe /DAppVersion=0.1.0 packaging/windows.iss. The installer appears in release-assets.
+To build the Windows installer locally, install Inno Setup 6, build the Cargo release executable, place BlueIrisViewer.exe in dist/BlueIrisViewer, copy LICENSE, README.md and THIRD_PARTY_NOTICES.md into dist/BlueIrisViewer, then run ISCC.exe /DAppVersion=0.1.1 packaging/windows.iss. The installer appears in release-assets.
 
 The Rust migration requires real-server and platform acceptance testing. No CPU, memory or performance improvement over Python or Java is claimed until measured. Native GUI interaction, high camera count performance, installer installation/uninstallation, and macOS/Linux compatibility require acceptance testing.
 
