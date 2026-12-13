@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.1.2 — advanced layouts and desktop integration
+- Add featured, horizontal and vertical layouts, camera reordering, named layout presets and a second independently focused camera window with shared connection and replay state.
+- Add optional Windows notification-area menu and Linux desktop launcher; use supplied blue eye artwork for application and platform package icons.
+- Add scaled JPEG decoder and synthetic standard-vs-scaled benchmark in the viewer and Linux CI.
+- Limit per-update GPU texture uploads, bucket texture dimensions, avoid unnecessary RGBA conversion and expose texture sampling.
+- Add JSON configuration import/export with a draft review step and no stored passwords or sessions.
+- Preserve automated installer and release packaging. Native multi-monitor, tray behavior, decoder performance and real server acceptance remain to be validated.
+
 ## v0.1.1 — performance, reliability and interface refinement
 - Add adaptive FPS profiles and custom capture rates, DPI-aware requests and texture sizing, minimized-window capture policy, and event-triggered frame updates.
 - Replace queued decoder jobs with newer frames per camera, prioritize focus, and invalidate stale render state across replay, focus and disconnect.

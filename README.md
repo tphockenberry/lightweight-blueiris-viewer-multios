@@ -1,6 +1,6 @@
 # Lightweight Blue Iris Viewer MultiOS
 
-**v0.1.1 — performance, reliability and interface refinement.** Windows 11 is the primary target; macOS and Linux builds are also configured. This replaces the original v0.0.1 Node/browser architecture. No Java, Node.js, Electron, webview, external browser, local HTTP server or loopback URL is required. The application connects directly to the Blue Iris web server over HTTP(S).
+**v0.1.2 — advanced layouts, second monitor, JPEG benchmarking and desktop integration.** Windows 11 is the primary target; macOS and Linux builds are also configured. This replaces the original v0.0.1 Node/browser architecture. No Java, Node.js, Electron, webview, external browser, local HTTP server or loopback URL is required. The application connects directly to the Blue Iris web server over HTTP(S).
 
 ## Run
 
@@ -44,6 +44,16 @@ Right-click a camera to focus, hide or refresh its displayed image. Display sett
 
 Credential-store access is performed on a serialized background worker. An already executing OS vault operation cannot be interrupted, but obsolete queued operations are skipped. Stored credentials may need one-time re-entry after migration. Uncheck remember credentials to forget them; manual connection remains available. Failed startup network connections retry with backoff until disconnected.
 
+## Advanced layouts and desktop integration
+
+- Select Grid, Featured (large first camera), Horizontal or Vertical in Display. The server layout remains available with Grid. Reorder cameras using the arrows in Cameras; save, load and delete up to 32 named layout presets.
+- Assign cameras to Monitor 2 using Settings or a camera's context menu. Open Monitor 2 from the toolbar or M, then drag the independent native window to the desired display and use its Fullscreen button. Both windows share the same server connection, replay clock and credential state. Closing the second window returns its cameras to the main wall. Window placement remains subject to the window manager, especially Wayland. This release supports two camera windows, not arbitrary per-monitor independent sessions.
+- Windows notification-area menu offers show, minimize and exit (the minimized viewer retains its taskbar entry). macOS retains normal Dock integration. Linux portable packages include an optional per-user install-desktop.sh launcher script; AppImage contains the desktop metadata.
+- The supplied blue eye artwork is embedded in the application and used for the Windows executable and installer, macOS ICNS and Linux PNG desktop icon. The source icon is a 96px indexed PNG conversion of the supplied artwork, enlarged for higher-resolution package formats.
+- In Performance select Standard or Scaled JPEG decoding. The scaled decoder uses reduced-resolution IDCT when supported; unsupported pixel formats fall back to Standard. Run JPEG benchmark to compare median decode+resize time for synthetic 720p, 1080p and 4K samples on your hardware. CI also records a release-mode benchmark artifact. No measured speedup is assumed.
+- GPU upload budgets, quantized texture sizes during resizing, RGB conversion and configurable linear/nearest sampling reduce unnecessary texture churn. Existing GPU tint and persistent textures remain. GPU profiling and custom shaders are not part of this release.
+- The Files tab exports current settings to a new JSON file, or imports settings into a reviewable draft. Passwords, sessions and replay frames are excluded; server URL, username and preferences are included. Imported configurations disable automatic login and Windows startup until you opt in again. Choose Connect / Reconnect to apply connection changes. Keep backups private.
+
 ## Test and build
 
     cargo test --all-targets
@@ -53,7 +63,7 @@ CI resolves one Cargo.lock per run and shares it across the platform jobs; the l
 
 Build separately on each target OS. GitHub Actions runs the tests and builds all packages. A push to main or a matching version tag automatically publishes a new GitHub Release only after all four build jobs succeed; published versions are never overwritten. To release a new version, update the package version in Cargo.toml and add a corresponding changelog section headed `## vX.Y.Z`, then commit to main (or push the matching tag). The release job creates a tag at the tested commit if it does not already exist. A workflow-dispatch run can retry a failed build. Pull requests do not publish.
 
-To build the Windows installer locally, install Inno Setup 6, build the Cargo release executable, place BlueIrisViewer.exe in dist/BlueIrisViewer, copy LICENSE, README.md and THIRD_PARTY_NOTICES.md into dist/BlueIrisViewer, then run ISCC.exe /DAppVersion=0.1.1 packaging/windows.iss. The installer appears in release-assets.
+To build the Windows installer locally, generate icons with python packaging/generate_icons.py (requires Pillow only at build time), install Inno Setup 6, build the Cargo release executable, place BlueIrisViewer.exe in dist/BlueIrisViewer, copy LICENSE, README.md and THIRD_PARTY_NOTICES.md into dist/BlueIrisViewer, then run ISCC.exe /DAppVersion=0.1.2 packaging/windows.iss. The installer appears in release-assets.
 
 The Rust migration requires real-server and platform acceptance testing. No CPU, memory or performance improvement over Python or Java is claimed until measured. Native GUI interaction, high camera count performance, installer installation/uninstallation, and macOS/Linux compatibility require acceptance testing.
 

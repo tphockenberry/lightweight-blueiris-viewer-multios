@@ -1,4 +1,4 @@
-use crate::{config::{Config,server_url,valid_time,is_night},diagnostics::{Diagnostics,set_autostart},vault_worker::{Vault,Reply},decoder::{Pool,Job,Signature},engine::{Engine,View},blueiris::Camera,replay::Frame};
+use crate::{config::{Config,server_url,valid_time,is_night},diagnostics::{Diagnostics,set_autostart},vault_worker::{Vault,Reply},decoder::{Pool,Job,Signature},engine::{Engine,View},blueiris::Camera,replay::Frame,layout::{self,LayoutPreset},desktop::Tray};
 use eframe::egui::{self,Color32,Pos2,Rect,Vec2,TextureHandle,Align2,FontId,Stroke,StrokeKind,Sense,Key};
 use std::{collections::{HashMap,HashSet},time::{Duration,Instant}};
 use zeroize::{Zeroize,Zeroizing};
@@ -11,6 +11,8 @@ pub struct App{
     message:String,settings_error:String,geometry_saved:Instant,chrome_set:bool,
     vault:Vault,pending_password:Option<Zeroizing<String>>,diagnostics:Diagnostics,
     last_saved_geometry:String,last_activity:Instant,render_replay:bool,was_minimized:bool,
+    secondary_focus:Option<String>,secondary_last_geometry:String,preset_name:String,config_file:String,
+    benchmark_result:Option<std::sync::mpsc::Receiver<Result<String,String>>>,benchmark_text:String,tray:Option<Tray>,
 }
 impl App{
     pub fn new(cc:&eframe::CreationContext<'_>,config:Config,warning:Option<String>)->Self{
@@ -21,17 +23,19 @@ impl App{
         cc.egui_ctx.set_visuals(visuals);
         let rt=tokio::runtime::Builder::new_multi_thread().enable_all().worker_threads(2).build().expect("network runtime");
         let pool=Pool::new(cc.egui_ctx.clone());
-        let vault=Vault::new(cc.egui_ctx.clone());let last_saved_geometry=config.geometry.clone();let startup_fullscreen=config.startup_fullscreen;
-        let mut app=Self{draft:config.clone(),config,password:Zeroizing::new(String::new()),settings:true,settings_tab:0,rt,engine:None,pool,tiles:HashMap::new(),generation:0,focus:None,delay:0.,paused:None,fullscreen:startup_fullscreen,borderless:false,message:warning.unwrap_or_else(||"Open Settings to connect.".into()),settings_error:String::new(),geometry_saved:Instant::now(),chrome_set:false,vault,pending_password:None,diagnostics:Diagnostics::new(),last_saved_geometry,last_activity:Instant::now(),render_replay:false,was_minimized:false};
+        let vault=Vault::new(cc.egui_ctx.clone());let last_saved_geometry=config.geometry.clone();let startup_fullscreen=config.startup_fullscreen;let secondary_last_geometry=config.secondary_geometry.clone();
+        let config_file=Config::path().ok().map(|p|p.with_file_name("viewer-export.json").to_string_lossy().into_owned()).unwrap_or_else(||"viewer-export.json".into());
+        let mut app=Self{draft:config.clone(),config,password:Zeroizing::new(String::new()),settings:true,settings_tab:0,rt,engine:None,pool,tiles:HashMap::new(),generation:0,focus:None,delay:0.,paused:None,fullscreen:startup_fullscreen,borderless:false,message:warning.unwrap_or_else(||"Open Settings to connect.".into()),settings_error:String::new(),geometry_saved:Instant::now(),chrome_set:false,vault,pending_password:None,diagnostics:Diagnostics::new(),last_saved_geometry,last_activity:Instant::now(),render_replay:false,was_minimized:false,secondary_focus:None,secondary_last_geometry,preset_name:String::new(),config_file,benchmark_result:None,benchmark_text:String::new(),tray:None};
+        if app.config.tray_enabled{match Tray::new(&cc.egui_ctx){Ok(t)=>app.tray=Some(t),Err(e)=>app.message=e}}
         if app.config.always_on_top{cc.egui_ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(egui::WindowLevel::AlwaysOnTop));}
         if app.config.remember_credentials&&!app.config.url.is_empty(){
             app.settings=false;app.message="Loading saved credentials...".into();app.vault.load(app.config.clone(),true);
         }
         app
     }
-    fn persist(&mut self){match self.config.save(){Ok(())=>self.last_saved_geometry=self.config.geometry.clone(),Err(_)=>self.message="Settings could not be saved.".into()}}
+    fn persist(&mut self){match self.config.save(){Ok(())=>{self.last_saved_geometry=self.config.geometry.clone();self.secondary_last_geometry=self.config.secondary_geometry.clone();},Err(_)=>self.message="Settings could not be saved.".into()}}
     fn invalidate_render(&mut self){self.generation=self.generation.wrapping_add(1);self.pool.clear();self.tiles.clear();}
-    fn disconnect(&mut self){self.vault.invalidate();self.pending_password=None;self.engine=None;self.invalidate_render();self.focus=None;self.live();self.diagnostics.event("Disconnected");self.message="Disconnected. Replay and active session cleared.".into();}
+    fn disconnect(&mut self){self.vault.invalidate();self.pending_password=None;self.engine=None;self.invalidate_render();self.focus=None;self.secondary_focus=None;self.live();self.diagnostics.event("Disconnected");self.message="Disconnected. Replay and active session cleared.".into();}
     fn connect(&mut self,password:Zeroizing<String>,remember:bool,ctx:&egui::Context){
         self.disconnect();self.message="Connecting to Blue Iris...".into();
         if remember&&self.config.remember_credentials{self.pending_password=Some(password.clone());}
@@ -56,7 +60,8 @@ impl App{
         if self.draft.start_with_windows!=self.config.start_with_windows{
             if let Err(err)=set_autostart(self.draft.start_with_windows){self.settings_error=err;return}
         }
-        self.config=self.draft.clone();self.password.zeroize();self.focus=None;self.settings=false;self.invalidate_render();
+        self.config=self.draft.clone();self.password.zeroize();self.focus=None;self.secondary_focus=None;self.settings=false;self.invalidate_render();
+        if self.config.tray_enabled&&self.tray.is_none(){match Tray::new(ctx){Ok(t)=>self.tray=Some(t),Err(e)=>self.message=e}}else if !self.config.tray_enabled{self.tray=None;}
         ctx.send_viewport_cmd(egui::ViewportCommand::WindowLevel(if self.config.always_on_top{egui::WindowLevel::AlwaysOnTop}else{egui::WindowLevel::Normal}));
         self.persist();ctx.send_viewport_cmd(egui::ViewportCommand::Title(format!("{} {}",self.config.title,env!("CARGO_PKG_VERSION"))));
         if reconnect{
@@ -68,7 +73,7 @@ impl App{
     fn settings_ui(&mut self,ctx:&egui::Context,cameras:&[Camera]){
         let mut open=self.settings;let mut action=None;
         egui::Window::new("Viewer settings").open(&mut open).collapsible(false).resizable(true).default_width(465.).show(ctx,|ui|{
-            ui.horizontal(|ui|{for (i,name) in ["Connection","Display","Replay / Night","Cameras","Performance"].iter().enumerate(){ui.selectable_value(&mut self.settings_tab,i,*name);}});
+            ui.horizontal(|ui|{for (i,name) in ["Connection","Display","Replay / Night","Cameras","Performance","Files"].iter().enumerate(){ui.selectable_value(&mut self.settings_tab,i,*name);}});
             ui.separator();
             let c=&mut self.draft;
             match self.settings_tab{
@@ -80,25 +85,73 @@ impl App{
                 });ui.checkbox(&mut c.remember_credentials,"Remember credentials and connect at startup");ui.small("Leave password blank to reuse a saved password for this exact server/account.");}
                 1=>{egui::Grid::new("display").num_columns(2).spacing([12.,8.]).show(ui,|ui|{
                     field(ui,"Window title",&mut c.title);number(ui,"Columns (0 = auto)",&mut c.columns,0..=64);number(ui,"Rows (0 = auto)",&mut c.rows,0..=64);
-                    choice(ui,"Layout",&mut c.fit,&["grid","server","fill"]);choice(ui,"Resolution",&mut c.resolution,&["auto","native","wall"]);number(ui,"Stalled feed seconds",&mut c.stall,1..=600);
+                    choice(ui,"Layout",&mut c.fit,&["grid","server","fill"]);choice(ui,"Arrangement",&mut c.arrangement,&["grid","featured","horizontal","vertical"]);choice(ui,"Resolution",&mut c.resolution,&["auto","native","wall"]);number(ui,"Stalled feed seconds",&mut c.stall,1..=600);
                                     number(ui,"Camera gap (px)",&mut c.camera_gap,0..=24);number(ui,"Header height (px)",&mut c.header_height,18..=48);
                     number(ui,"Auto-hide controls (0 = off)",&mut c.auto_hide_seconds,0..=120);
                 });ui.checkbox(&mut c.heartbeat,"Show heartbeat");ui.checkbox(&mut c.always_on_top,"Always on top");ui.checkbox(&mut c.startup_fullscreen,"Start fullscreen");
-                #[cfg(windows)] ui.checkbox(&mut c.start_with_windows,"Start with Windows");}
+                #[cfg(windows)] {ui.checkbox(&mut c.start_with_windows,"Start with Windows");ui.checkbox(&mut c.tray_enabled,"Windows notification-area icon");}
+                ui.checkbox(&mut c.second_window,"Enable second camera window");ui.small("Assign cameras in Cameras, then move the second window to another monitor.");}
                 2=>{ui.checkbox(&mut c.replay,"Enable RAM replay (reconnect)");ui.checkbox(&mut c.night,"Scheduled night mode");
                     egui::Grid::new("replay").num_columns(2).spacing([12.,8.]).show(ui,|ui|{
                         number(ui,"Replay budget (MiB)",&mut c.memory,16..=512);number(ui,"Replay duration (minutes)",&mut c.minutes,1..=60);
                         field(ui,"Night start (HH:MM)",&mut c.night_start);field(ui,"Night end (HH:MM)",&mut c.night_end);
                         number(ui,"Day red filter (%)",&mut c.day_filter,0..=100);number(ui,"Night red filter (%)",&mut c.night_filter,0..=100);number(ui,"Night brightness (%)",&mut c.brightness,0..=100);
                     });}
-                3=>{if cameras.is_empty(){ui.label("Connect to a server first.");}
-                    egui::ScrollArea::vertical().max_height(300.).show(ui,|ui|{for camera in cameras{let mut show=!c.hidden.contains(&camera.id);if ui.checkbox(&mut show,&camera.name).changed(){if show{c.hidden.remove(&camera.id);}else{c.hidden.insert(camera.id.clone());}}}});}
-                _=>{egui::Grid::new("performance").num_columns(2).spacing([12.,8.]).show(ui,|ui|{
+                3=>{
+                    if cameras.is_empty(){ui.label("Connect to a server first.");}
+                    let mut sorted=cameras.iter().collect::<Vec<_>>();
+                    sorted.sort_by_key(|cam|layout::order_key(&c.camera_order,&cam.id));
+                    if !sorted.is_empty(){c.camera_order=sorted.iter().map(|cam|cam.id.clone()).collect();}
+                    let mut swap=None;
+                    egui::ScrollArea::vertical().max_height(280.).show(ui,|ui|{
+                        for (i,camera) in sorted.iter().enumerate(){
+                            ui.horizontal(|ui|{
+                                let mut show=!c.hidden.contains(&camera.id);
+                                if ui.checkbox(&mut show,&camera.name).changed(){if show{c.hidden.remove(&camera.id);}else{c.hidden.insert(camera.id.clone());}}
+                                let mut second=c.secondary_ids.contains(&camera.id);
+                                if ui.checkbox(&mut second,"Monitor 2").changed(){if second{c.secondary_ids.insert(camera.id.clone());}else{c.secondary_ids.remove(&camera.id);}}
+                                if ui.add_enabled(i>0,egui::Button::new("↑").small()).clicked(){swap=Some((i,i.saturating_sub(1)));}
+                                if ui.add_enabled(i+1<sorted.len(),egui::Button::new("↓").small()).clicked(){swap=Some((i,i+1));}
+                            });
+                        }
+                    });
+                    if let Some((i,j))=swap{c.camera_order.swap(i,j);}
+                    ui.separator();ui.horizontal(|ui|{ui.label("Layout name");ui.text_edit_singleline(&mut self.preset_name);
+                        if ui.button("Save preset").clicked()&&!self.preset_name.trim().is_empty(){
+                            let mut preset=LayoutPreset::from_config(self.preset_name.trim().to_string(),c);preset.clamp();
+                            c.presets.retain(|p|p.name!=preset.name);
+                            if c.presets.len()<32{c.presets.push(preset);}
+                        }
+                    });
+                    let mut load=None;let mut delete=None;
+                    for (i,p) in c.presets.iter().enumerate(){ui.horizontal(|ui|{ui.label(&p.name);if ui.small_button("Load").clicked(){load=Some(i)}if ui.small_button("Delete").clicked(){delete=Some(i)}});}
+                    if let Some(i)=load{let preset=c.presets[i].clone();preset.apply(c);}
+                    if let Some(i)=delete{c.presets.remove(i);}
+                }
+                4=>{egui::Grid::new("performance").num_columns(2).spacing([12.,8.]).show(ui,|ui|{
                     choice(ui,"Performance profile",&mut c.profile,&["legacy","eco","balanced","performance","custom"]);
                     if c.profile=="custom"{number(ui,"Grid FPS",&mut c.grid_fps,1..=30);number(ui,"Focused FPS",&mut c.focus_fps,1..=30);number(ui,"Background FPS",&mut c.background_fps,1..=30);number(ui,"Maximum width",&mut c.resolution_cap,320..=1920);}
-                });ui.checkbox(&mut c.pause_minimized,"Pause capture when minimized (unless replay enabled)");ui.checkbox(&mut c.show_metrics,"Show performance statistics");ui.small("Legacy retains the previous interval. Profiles apply on reconnect. MJPEG throttling does not reduce incoming stream bandwidth.");}
+                                    choice(ui,"JPEG decoder",&mut c.decoder,&["standard","scaled"]);choice(ui,"GPU texture filtering",&mut c.texture_filter,&["linear","nearest"]);number(ui,"Texture uploads per update",&mut c.upload_budget,1..=16);
+                });ui.checkbox(&mut c.pause_minimized,"Pause capture when minimized (unless replay enabled)");ui.checkbox(&mut c.show_metrics,"Show performance statistics");ui.small("Legacy retains the previous interval. Profiles apply on reconnect. MJPEG throttling does not reduce incoming stream bandwidth.");
+                    if ui.add_enabled(self.benchmark_result.is_none(),egui::Button::new("Run JPEG benchmark")).clicked(){
+                        let (tx,rx)=std::sync::mpsc::channel();self.benchmark_result=Some(rx);self.benchmark_text="Running synthetic JPEG benchmark...".into();
+                        let ctx=ctx.clone();std::thread::spawn(move||{let _=tx.send(crate::benchmark::run());ctx.request_repaint();});
+                    }
+                    if !self.benchmark_text.is_empty(){ui.monospace(&self.benchmark_text);}
+                }
+                _=>{
+                    ui.label("Configuration file (JSON)");ui.text_edit_singleline(&mut self.config_file);
+                    ui.small("Export includes server URL, username and preferences, but never passwords or session tokens. Import loads a draft for review; automatic login and Windows startup are disabled until explicitly enabled.");
+                    if ui.button("Export current configuration").clicked(){
+                        let path=std::path::Path::new(&self.config_file);
+                        self.settings_error=match self.config.export(path){Ok(())=>"Configuration exported.".into(),Err(e)=>e};
+                    }
+                    if ui.button("Import configuration for review").clicked(){
+                        match Config::import(std::path::Path::new(&self.config_file)){Ok(imported)=>{*c=imported;self.password.zeroize();self.settings_error="Imported draft. Review the settings and choose Connect / Reconnect to apply.".into();},Err(e)=>self.settings_error=e}
+                    }
+                }
             }
-            if !self.settings_error.is_empty(){ui.colored_label(Color32::LIGHT_RED,&self.settings_error);}
+            if !self.settings_error.is_empty(){ui.colored_label(Color32::from_rgb(226,180,124),&self.settings_error);}
             ui.separator();
             ui.horizontal(|ui|{if ui.button("Connect / Reconnect").clicked(){action=Some(true)}if ui.button("Save display").clicked(){action=Some(false)}if ui.button("Cancel").clicked(){self.settings=false;self.password.zeroize();}});
         });
@@ -134,7 +187,7 @@ impl App{
                 if let Some(password)=self.pending_password.take(){self.vault.save(self.config.clone(),password);}
             }
             if self.config.show_metrics{self.diagnostics.sample(s.count,s.network_bytes);}
-            let frames=s.cameras.iter().filter(|c|!self.config.hidden.contains(&c.id)&&self.focus.as_ref().is_none_or(|id|id==&c.id)).filter_map(|c|{
+            let frames=s.cameras.iter().filter(|c|!self.config.hidden.contains(&c.id)&&((self.config.second_window&&self.config.secondary_ids.contains(&c.id)&&self.secondary_focus.as_ref().is_none_or(|id|id==&c.id))||(!(self.config.second_window&&self.config.secondary_ids.contains(&c.id))&&self.focus.as_ref().is_none_or(|id|id==&c.id)))).filter_map(|c|{
                 let f=if let Some(target)=target{s.history.at(&c.id,target)}else{s.latest.get(&c.id).cloned()};
                 f.map(|f|(c.id.clone(),f))
             }).collect();
@@ -143,29 +196,29 @@ impl App{
         if self.config.show_metrics{self.diagnostics.sample(0,0);}
         (vec![],16./9.,0.,HashMap::new(),HashMap::new(),0,0)
     }
-    fn wall(&mut self,ui:&mut egui::Ui,cameras:&[Camera],aspect:f32,frames:&HashMap<String,Frame>,errors:&HashMap<String,String>){
+    fn wall(&mut self,ui:&mut egui::Ui,cameras:&[Camera],aspect:f32,frames:&HashMap<String,Frame>,errors:&HashMap<String,String>,secondary:bool)->HashMap<String,u32>{
         let area=ui.available_rect_before_wrap();ui.allocate_rect(area,Sense::hover());
-        let visible:Vec<_>=cameras.iter().filter(|c|!self.config.hidden.contains(&c.id)&&self.focus.as_ref().is_none_or(|id|id==&c.id)).collect();
-        let visible_ids:HashSet<_>=visible.iter().map(|c|c.id.as_str()).collect();
-        self.tiles.retain(|id,_|visible_ids.contains(id.as_str()));self.pool.retain(&visible_ids);
+        let focus=if secondary{self.secondary_focus.clone()}else{self.focus.clone()};
+        let mut visible:Vec<_>=cameras.iter().filter(|c|!self.config.hidden.contains(&c.id)&&((self.config.second_window&&self.config.secondary_ids.contains(&c.id))==secondary)&&focus.as_ref().is_none_or(|id|id==&c.id)).collect();
+        visible.sort_by_key(|c|layout::order_key(&self.config.camera_order,&c.id));
         let mut widths=HashMap::new();
         if visible.is_empty(){ui.painter().text(area.center(),Align2::CENTER_CENTER,if cameras.is_empty(){"Open Settings to connect"}else{"All cameras are hidden"},FontId::proportional(18.),Color32::GRAY);}
         let cols=if self.config.columns==0{(visible.len() as f32).sqrt().ceil().max(1.) as usize}else{self.config.columns};
         let rows=self.config.rows.max(visible.len().div_ceil(cols)).max(1);
-        let server=self.config.fit=="server" && self.focus.is_none() && visible.iter().all(|c|c.rect.is_some());
+        let server=self.config.fit=="server" && self.config.arrangement=="grid" && focus.is_none() && visible.iter().all(|c|c.rect.is_some());
         let night=self.config.night&&is_night(&chrono::Local::now().format("%H:%M").to_string(),&self.config.night_start,&self.config.night_end);
         let red=if night{self.config.night_filter}else{self.config.day_filter};
         let brightness=if night{self.config.brightness}else{100};
         let level=((brightness as u32*255)/100) as u8;let gb=((level as u32*(100-red as u32))/100) as u8;
         let tint=Color32::from_rgb(level,gb,gb);
-        let mut clicked=None;let mut hide=None;let mut refresh=None;
+        let mut clicked=None;let mut hide=None;let mut refresh=None;let mut move_camera=None;
         for (i,camera) in visible.iter().enumerate(){
-            let rect=if self.focus.is_some(){area}else if server{
+            let rect=if focus.is_some(){area}else if server{
                 let w=area.width().min(area.height()*aspect);let h=w/aspect;let base=Rect::from_center_size(area.center(),Vec2::new(w,h));let r=camera.rect.unwrap();
                 Rect::from_min_size(base.min+Vec2::new(w*r[0],h*r[1]),Vec2::new(w*r[2],h*r[3]))
-            }else{let w=area.width()/cols as f32;let h=area.height()/rows as f32;Rect::from_min_size(area.min+Vec2::new((i%cols)as f32*w,(i/cols)as f32*h),Vec2::new(w,h))};
-            let gap=if self.focus.is_some(){0.}else{self.config.camera_gap as f32/2.};let rect=rect.shrink(gap);
-            if rect.width()<5.||rect.height()<5.{continue}
+            }else{layout::tile(area,i,visible.len(),cols,rows,&self.config.arrangement)};
+            let gap=if focus.is_some(){0.}else{self.config.camera_gap as f32/2.};let rect=rect.shrink(gap);
+            if rect.width()<5.||rect.height()<=self.config.header_height as f32+2.{continue}
             let header=Rect::from_min_max(rect.min,Pos2::new(rect.right(),(rect.top()+self.config.header_height as f32).min(rect.bottom())));
             let image_rect=Rect::from_min_max(Pos2::new(rect.left()+1.,header.bottom()),rect.max-Vec2::splat(1.));
             let painter=ui.painter_at(rect);
@@ -187,9 +240,10 @@ impl App{
             if let Some(frame)=frame{
                 let pxw=image_rect.width().max(1.)*dpi;let pxh=image_rect.height().max(1.)*dpi;
                 let scale=(cap as f32/pxw).min(1080./pxh).min(1.);
-                let sig=Signature{generation:self.generation,sequence:frame.sequence,width:(pxw*scale).max(1.) as u32,height:(pxh*scale).max(1.) as u32,fill:self.config.fit=="fill"};
+                let bucket=|v:f32,cap:u32|((v.max(1.) as u32).div_ceil(32)*32).min(cap).max(1);
+                let sig=Signature{generation:self.generation,sequence:frame.sequence,width:bucket(pxw*scale,cap),height:bucket(pxh*scale,1080),fill:self.config.fit=="fill",scaled:self.config.decoder=="scaled"};
                 if tile.shown!=Some(sig)&&tile.pending!=Some(sig){
-                    if self.pool.submit(Job{id:camera.id.clone(),sig,data:frame.data.clone()},self.focus.is_some()){tile.pending=Some(sig);}
+                    if self.pool.submit(Job{id:camera.id.clone(),sig,data:frame.data.clone()},focus.is_some()){tile.pending=Some(sig);}
                 }
                 if let Some(tex)=&tile.texture{
                     if !replay||tile.shown.is_some_and(|s|s.sequence==sig.sequence){
@@ -201,32 +255,65 @@ impl App{
             let response=ui.interact(rect,ui.id().with(&camera.id),Sense::click());
             if response.clicked(){clicked=Some(camera.id.clone())}
             response.context_menu(|ui|{
-                if ui.button(if self.focus.is_some(){"Return to grid"}else{"Focus camera"}).clicked(){clicked=Some(camera.id.clone());ui.close_menu();}
+                if ui.button(if focus.is_some(){"Return to grid"}else{"Focus camera"}).clicked(){clicked=Some(camera.id.clone());ui.close_menu();}
                 if ui.button("Hide camera").clicked(){hide=Some(camera.id.clone());ui.close_menu();}
+                if ui.button(if secondary{"Move to main window"}else{"Move to monitor 2"}).clicked(){move_camera=Some(camera.id.clone());ui.close_menu();}
                 if ui.button("Refresh displayed image").clicked(){refresh=Some(camera.id.clone());ui.close_menu();}
                 ui.label(format!("Source: {} × {}",camera.width,camera.height));ui.label(format!("Status: {status}"));
             });
         }
         if let Some(id)=refresh{self.tiles.remove(&id);self.invalidate_render();}
-        if let Some(id)=hide{self.config.hidden.insert(id);self.focus=None;self.invalidate_render();self.persist();}
-        if let Some(id)=clicked{self.focus=if self.focus.as_deref()==Some(&id){None}else{Some(id)};self.invalidate_render();}
-        if let Some(engine)=&self.engine{engine.view(View{hidden:self.config.hidden.clone(),focus:self.focus.clone(),widths,minimized:false});}
+        if let Some(id)=hide{self.config.hidden.insert(id);self.focus=None;self.secondary_focus=None;self.invalidate_render();self.persist();}
+        if let Some(id)=move_camera{if secondary{self.config.secondary_ids.remove(&id);}else{self.config.secondary_ids.insert(id);self.config.second_window=true;}self.focus=None;self.secondary_focus=None;self.invalidate_render();self.persist();}
+        if let Some(id)=clicked{let next=if focus.as_deref()==Some(&id){None}else{Some(id)};if secondary{self.secondary_focus=next}else{self.focus=next}self.invalidate_render();}
+        widths
+    }
+    fn second_wall(&mut self,ctx:&egui::Context,cameras:&[Camera],aspect:f32,frames:&HashMap<String,Frame>,errors:&HashMap<String,String>)->HashMap<String,u32>{
+        let (size,pos)=Config::parse_geometry(&self.config.secondary_geometry);
+        let id=egui::ViewportId::from_hash_of("blueiris-secondary");
+        let mut builder=egui::ViewportBuilder::default().with_title("Blue Iris Viewer — Monitor 2").with_inner_size(size).with_min_inner_size([320.,220.]).with_icon(crate::icon::load()).with_fullscreen(self.config.secondary_fullscreen);
+        if let Some(pos)=pos{builder=builder.with_position(pos);}
+        let mut widths=HashMap::new();let mut close=false;
+        ctx.show_viewport_immediate(id,builder,|ctx,class|{
+            let mut content=|ui:&mut egui::Ui|{
+                ui.horizontal(|ui|{
+                    if ui.small_button("Fullscreen").clicked(){self.config.secondary_fullscreen=!self.config.secondary_fullscreen;ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.config.secondary_fullscreen));}
+                    if ui.small_button("Return cameras to main").clicked(){close=true;}
+                    ui.label("Monitor 2 · shared live / replay controls");
+                });
+                ui.separator();widths=self.wall(ui,cameras,aspect,frames,errors,true);
+            };
+            if class==egui::ViewportClass::Embedded{egui::Window::new("Monitor 2").show(ctx,|ui|content(ui));}
+            else{egui::CentralPanel::default().show(ctx,|ui|content(ui));}
+            if class!=egui::ViewportClass::Embedded&&ctx.input(|i|i.viewport().close_requested()){close=true;}
+            if !self.config.secondary_fullscreen&&class!=egui::ViewportClass::Embedded{
+                if let Some((size,pos))=ctx.input(|i|{let v=i.viewport();if v.maximized.unwrap_or(false){None}else{Some((v.inner_rect?.size(),v.outer_rect?.min))}}){
+                    self.config.secondary_geometry=format!("{}x{}{:+}{:+}",size.x as i32,size.y as i32,pos.x as i32,pos.y as i32);
+                }
+            }
+        });
+        if close{self.config.second_window=false;self.secondary_focus=None;self.focus=None;self.invalidate_render();self.persist();}
+        widths
     }
     fn receive(&mut self,ctx:&egui::Context){
+        let mut uploaded=0;
         while let Ok(frame)=self.pool.receive.try_recv(){
             if frame.sig.generation!=self.generation{continue}
             if let Some(tile)=self.tiles.get_mut(&frame.id){
                 let Some(pending)=tile.pending else{continue};
-                if pending.width!=frame.sig.width||pending.height!=frame.sig.height||pending.fill!=frame.sig.fill{continue}
+                if pending.width!=frame.sig.width||pending.height!=frame.sig.height||pending.fill!=frame.sig.fill||pending.scaled!=frame.sig.scaled{continue}
                 let replay=self.paused.is_some()||self.delay>0.;
                 if (replay&&pending.sequence!=frame.sig.sequence)||(!replay&&tile.shown.is_some_and(|s|s.sequence>frame.sig.sequence)){continue}
                 if pending==frame.sig{tile.pending=None;}
                 tile.shown=Some(frame.sig);self.diagnostics.decoded(frame.decode_ms,frame.image.is_some());
                 if let Some(image)=frame.image{
-                    if let Some(tex)=tile.texture.as_mut(){tex.set(image,egui::TextureOptions::LINEAR)}else{tile.texture=Some(ctx.load_texture(&frame.id,image,egui::TextureOptions::LINEAR))}
+                    let filter=if self.config.texture_filter=="nearest"{egui::TextureOptions::NEAREST}else{egui::TextureOptions::LINEAR};
+                    if let Some(tex)=tile.texture.as_mut(){tex.set(image,filter)}else{tile.texture=Some(ctx.load_texture(&frame.id,image,filter))}
+                    uploaded+=1;
                     tile.bad=false;
                 }else{tile.texture=None;tile.bad=true;}
             }
+            if uploaded>=self.config.upload_budget{ctx.request_repaint_after(Duration::from_millis(8));break;}
         }
     }
     fn geometry(&mut self,ctx:&egui::Context){
@@ -236,14 +323,16 @@ impl App{
             let value=format!("{}x{}{:+}{:+}",size.x as i32,size.y as i32,pos.x as i32,pos.y as i32);
             if value!=self.config.geometry{self.config.geometry=value;if self.settings{self.draft.geometry=self.config.geometry.clone();}}
         }
-        if self.geometry_saved.elapsed()>Duration::from_secs(5){self.geometry_saved=Instant::now();if self.last_saved_geometry!=self.config.geometry{self.persist();}}
+        if self.geometry_saved.elapsed()>Duration::from_secs(5){self.geometry_saved=Instant::now();if self.last_saved_geometry!=self.config.geometry||self.secondary_last_geometry!=self.config.secondary_geometry{self.persist();}}
     }
 }
 impl eframe::App for App{
     fn update(&mut self,ctx:&egui::Context,frame:&mut eframe::Frame){
         if !self.chrome_set&&!self.borderless{dark_chrome(frame);self.chrome_set=true;}
         self.poll_vault(ctx);
-        let minimized=ctx.input(|i|i.viewport().minimized.unwrap_or(false));
+        if let Some(tray)=&self.tray{tray.poll(ctx);}
+        if let Some(receiver)=&self.benchmark_result{if let Ok(result)=receiver.try_recv(){self.benchmark_text=result.unwrap_or_else(|e|e);self.benchmark_result=None;}}
+        let minimized=ctx.input(|i|i.viewport().minimized.unwrap_or(false))&&!self.config.second_window;
         if let Some(engine)=&self.engine{engine.minimized(minimized);}
         if minimized!=self.was_minimized{self.was_minimized=minimized;self.invalidate_render();}
         if minimized{while self.pool.receive.try_recv().is_ok(){}ctx.request_repaint_after(Duration::from_secs(2));return}
@@ -256,12 +345,12 @@ impl eframe::App for App{
         self.diagnostics.dropped=self.pool.dropped.load(std::sync::atomic::Ordering::Relaxed);
         if !self.settings&&!ctx.wants_keyboard_input(){
             let pressed=|k|ctx.input(|i|i.key_pressed(k));
-            if pressed(Key::O){self.open_settings()}if pressed(Key::F){self.toggle_full(ctx)}if pressed(Key::L){self.live()}if pressed(Key::Space){self.pause(available)}if pressed(Key::ArrowLeft){self.step(1.,available)}if pressed(Key::ArrowRight){self.step(-1.,available)}
+            if pressed(Key::O){self.open_settings()}if pressed(Key::M){self.config.second_window=!self.config.second_window;self.focus=None;self.secondary_focus=None;self.invalidate_render();self.persist();}if pressed(Key::F){self.toggle_full(ctx)}if pressed(Key::L){self.live()}if pressed(Key::Space){self.pause(available)}if pressed(Key::ArrowLeft){self.step(1.,available)}if pressed(Key::ArrowRight){self.step(-1.,available)}
             if pressed(Key::Escape){if self.focus.is_some(){self.focus=None}else if self.fullscreen{self.toggle_full(ctx)}else if self.borderless{self.toggle_border(ctx)}}
         }
         if controls{egui::TopBottomPanel::top("toolbar").show(ctx,|ui|{
             ui.horizontal_wrapped(|ui|{
-                if ui.small_button("Settings").on_hover_text("Settings (O)").clicked(){self.open_settings()}if ui.small_button("Disconnect").clicked(){self.disconnect()}if ui.small_button("Full").on_hover_text("Fullscreen (F)").clicked(){self.toggle_full(ctx)}if ui.small_button("Border").on_hover_text("Toggle borderless mode").clicked(){self.toggle_border(ctx)}if ui.small_button("Live").on_hover_text("Return to live (L)").clicked(){self.live()}if ui.add_enabled(available>0.,egui::Button::new("Pause").small()).on_hover_text("Pause / resume (Space)").clicked(){self.pause(available)}
+                if ui.small_button("Settings").on_hover_text("Settings (O)").clicked(){self.open_settings()}if ui.small_button("Disconnect").clicked(){self.disconnect()}if ui.small_button("Monitor 2").on_hover_text("Toggle second window (M)").clicked(){self.config.second_window=!self.config.second_window;self.focus=None;self.secondary_focus=None;self.invalidate_render();self.persist();}if ui.small_button("Full").on_hover_text("Fullscreen (F)").clicked(){self.toggle_full(ctx)}if ui.small_button("Border").on_hover_text("Toggle borderless mode").clicked(){self.toggle_border(ctx)}if ui.small_button("Live").on_hover_text("Return to live (L)").clicked(){self.live()}if ui.add_enabled(available>0.,egui::Button::new("Pause").small()).on_hover_text("Pause / resume (Space)").clicked(){self.pause(available)}
                 ui.label(&self.message);if self.config.heartbeat{let on=chrono::Local::now().timestamp()%2==0;ui.colored_label(if on{Color32::LIGHT_GREEN}else{Color32::DARK_GRAY},"●");}
             });
         });}
@@ -275,11 +364,14 @@ impl eframe::App for App{
             if self.config.show_metrics{ui.horizontal_wrapped(|ui|{ui.small(self.diagnostics.summary());if ui.small_button("Export diagnostics").clicked(){match self.diagnostics.export(){Ok(path)=>self.message=format!("Diagnostics saved: {}",path.display()),Err(_)=>self.message="Diagnostic export failed.".into()}}});}
         });}
         if self.generation!=before{let (c,ar,_,f,e,_,_)=self.snapshot();cameras=c;aspect=ar;frames=f;errors=e;}
-        egui::CentralPanel::default().show(ctx,|ui|self.wall(ui,&cameras,aspect,&frames,&errors));
+        let mut widths=egui::CentralPanel::default().show(ctx,|ui|self.wall(ui,&cameras,aspect,&frames,&errors,false)).inner;
+        if self.config.second_window{widths.extend(self.second_wall(ctx,&cameras,aspect,&frames,&errors));}
+        let ids:HashSet<&str>=widths.keys().map(String::as_str).collect();self.tiles.retain(|id,_|ids.contains(id.as_str()));self.pool.retain(&ids);
+        if let Some(engine)=&self.engine{engine.view(View{hidden:self.config.hidden.clone(),focus:if self.config.second_window{None}else{self.focus.clone()},widths,minimized:false});}
         if self.settings{self.settings_ui(ctx,&cameras)}
         self.geometry(ctx);
         // Network/decoder workers request repaint on new data. Timers cover heartbeat, stale labels, replay and controls.
-        let ms=if self.delay>0.&&self.paused.is_none(){100}else if self.config.auto_hide_seconds>0||self.config.heartbeat{500}else{1000};
+        let ms=if self.delay>0.&&self.paused.is_none(){100}else if self.config.auto_hide_seconds>0||self.config.heartbeat||self.tray.is_some(){500}else{1000};
         ctx.request_repaint_after(Duration::from_millis(ms));
     }
 }

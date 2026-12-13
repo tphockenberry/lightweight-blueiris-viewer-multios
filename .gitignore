@@ -12,3 +12,5 @@ BlueIrisViewer-v*.zip
 BlueIrisViewer-v*.tar.gz
 
 /target/
+
+/packaging/generated/

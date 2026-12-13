@@ -1,6 +1,6 @@
 [package]
 name = "blueiris-viewer"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2021"
 license = "MIT"
 description = "Native cross-platform Blue Iris camera wall"
@@ -19,7 +19,8 @@ bytes = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 md5 = "0.7"
-image = { version = "0.25", default-features = false, features = ["jpeg"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+jpeg-decoder = { version = "0.3.2", default-features = false }
 dirs = "6"
 tempfile = "3"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
@@ -29,6 +30,11 @@ keyring = { version = "=3.6.3", features = ["windows-native", "apple-native", "s
 
 [target.'cfg(windows)'.dependencies]
 raw-window-handle = "0.6"
+tray-icon = { version = "0.19", default-features = false }
+
+[target.'cfg(windows)'.build-dependencies]
+winresource = "0.1"
+image = { version = "0.25", default-features = false, features = ["png", "ico"] }
 
 [profile.release]
 lto = "thin"

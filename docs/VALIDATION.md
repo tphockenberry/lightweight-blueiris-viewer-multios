@@ -1,3 +1,9 @@
+# v0.1.2 validation
+
+Check two-monitor camera partitioning, independent focus, fullscreen, window positioning and close/return behavior, including minimize and replay. Check camera order/preset round trips and import/export, with legacy settings, malformed files and embedded password fields. Confirm no exported password or session, and that imports do not silently enable automatic login or Windows startup. Test Windows tray restoration, installer/executable icon, Mac Dock/Finder icon and Linux AppImage/desktop icon. Run the synthetic JPEG benchmark on each target and compare against real camera frames; CI results are not live camera measurements. Compare GPU texture upload cadence and memory against v0.1.1, including high DPI and window resizing. No live-server or desktop acceptance tests have been run locally.
+
+## Previous validation
+
 # v0.1.1 validation
 
 Automated checks: Rust unit tests, clippy and release build on four platform targets. Shared dependency lock artifact is generated per workflow; no locally generated lock was available. Validate on Windows 11 with real cameras:

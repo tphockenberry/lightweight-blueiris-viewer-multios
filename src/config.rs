@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::{collections::HashSet, path::PathBuf, io::Write};
 use reqwest::Url;
+use crate::layout::LayoutPreset;
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -15,6 +16,10 @@ pub struct Config {
     pub resolution_cap: u32, pub pause_minimized: bool, pub auto_hide_seconds: u32,
     pub camera_gap: u32, pub header_height: u32, pub show_metrics: bool,
     pub always_on_top: bool, pub startup_fullscreen: bool, pub start_with_windows: bool,
+    pub arrangement: String, pub camera_order: Vec<String>, pub presets: Vec<LayoutPreset>,
+    pub second_window: bool, pub secondary_ids: HashSet<String>, pub secondary_geometry: String,
+    pub secondary_fullscreen: bool, pub decoder: String, pub upload_budget: u32,
+    pub texture_filter: String, pub tray_enabled: bool,
 }
 impl Default for Config {
     fn default() -> Self {
@@ -28,7 +33,10 @@ impl Default for Config {
             profile: "legacy".into(), grid_fps: 5, focus_fps: 15, background_fps: 2,
             resolution_cap: 1920, pause_minimized: true, auto_hide_seconds: 0,
             camera_gap: 4, header_height: 25, show_metrics: false,
-            always_on_top: false, startup_fullscreen: false, start_with_windows: false }
+            always_on_top: false, startup_fullscreen: false, start_with_windows: false,
+            arrangement:"grid".into(),camera_order:vec![],presets:vec![],second_window:false,
+            secondary_ids:HashSet::new(),secondary_geometry:"960x640".into(),secondary_fullscreen:false,
+            decoder:"standard".into(),upload_budget:4,texture_filter:"linear".into(),tray_enabled:false }
     }
 }
 pub fn server_url(value: &str) -> Result<Url, String> {
@@ -67,6 +75,12 @@ impl Config {
         self.columns = self.columns.min(64); self.rows = self.rows.min(64); self.stall = self.stall.clamp(1,600);
         self.day_filter = self.day_filter.min(100); self.night_filter = self.night_filter.min(100);
         self.brightness = self.brightness.min(100);
+        self.upload_budget=self.upload_budget.clamp(1,16);
+        if !matches!(self.arrangement.as_str(),"grid"|"featured"|"horizontal"|"vertical"){self.arrangement="grid".into();}
+        if !matches!(self.decoder.as_str(),"standard"|"scaled"){self.decoder="standard".into();}
+        if !matches!(self.texture_filter.as_str(),"linear"|"nearest"){self.texture_filter="linear".into();}
+        self.camera_order.truncate(64);self.presets.truncate(32);
+        for p in &mut self.presets{p.clamp();}
         self.grid_fps=self.grid_fps.clamp(1,30); self.focus_fps=self.focus_fps.clamp(1,30);
         self.background_fps=self.background_fps.clamp(1,30); self.resolution_cap=self.resolution_cap.clamp(320,1920);
         self.auto_hide_seconds=self.auto_hide_seconds.min(120); self.camera_gap=self.camera_gap.min(24); self.header_height=self.header_height.clamp(18,48);
@@ -86,6 +100,30 @@ impl Config {
         tmp.flush().map_err(|e| e.to_string())?;
         tmp.persist(path).map_err(|e| e.to_string())?;
         Ok(())
+    }
+    pub fn export(&self,path:&std::path::Path)->Result<(),String>{
+        let mut copy=self.clone();
+        if !copy.url.is_empty(){copy.url=server_url(&copy.url)?.to_string();}
+        let parent=path.parent().filter(|p|!p.as_os_str().is_empty()).unwrap_or(std::path::Path::new("."));
+        let mut tmp=tempfile::NamedTempFile::new_in(parent).map_err(|_|"Cannot create export file.")?;
+        serde_json::to_writer_pretty(tmp.as_file_mut(),&copy).map_err(|_|"Cannot encode settings.")?;
+        tmp.flush().map_err(|_|"Cannot write settings.")?;
+        tmp.persist_noclobber(path).map_err(|_|"Cannot export: destination exists or is unavailable.")?;
+        Ok(())
+    }
+    pub fn import(path:&std::path::Path)->Result<Self,String>{
+        use std::io::Read;
+        let file=std::fs::File::open(path).map_err(|_|"Cannot open configuration.")?;
+        let mut bytes=Vec::new();
+        file.take(1024*1024+1).read_to_end(&mut bytes).map_err(|_|"Cannot read configuration.")?;
+        if bytes.len()>1024*1024{return Err("Configuration exceeds 1 MiB.".into())}
+        let value:serde_json::Value=serde_json::from_slice(&bytes).map_err(|_|"Invalid JSON configuration.")?;
+        if !value.is_object()||!value.get("url").is_some_and(|v|v.is_string()){return Err("Not a viewer settings file.".into())}
+        let mut config:Self=serde_json::from_value(value).map_err(|_|"Invalid viewer settings.")?;
+        if !config.url.is_empty(){config.url=server_url(&config.url)?.to_string();}
+        config.clamp();
+        config.start_with_windows=false;config.remember_credentials=false;
+        Ok(config)
     }
     pub fn same_capture(&self, b: &Self) -> bool {
         self.url == b.url && self.username == b.username && self.ca_file == b.ca_file &&
@@ -108,8 +146,9 @@ impl Config {
     pub fn pixel_cap(&self)->u32{
         match self.profile.as_str(){"eco"=>1280,"performance"|"balanced"=>1920,"custom"=>self.resolution_cap,_=>1920}
     }
-    pub fn window_geometry(&self) -> ([f32;2], Option<[f32;2]>) {
-        let g = self.geometry.trim();
+    pub fn window_geometry(&self) -> ([f32;2], Option<[f32;2]>) {Self::parse_geometry(&self.geometry)}
+    pub fn parse_geometry(geometry:&str) -> ([f32;2], Option<[f32;2]>) {
+        let g = geometry.trim();
         let Some((w, rest)) = g.split_once('x') else { return ([1000.,700.],None) };
         let end = rest.find(['+','-']).unwrap_or(rest.len());
         let size = [w.parse::<f32>().unwrap_or(1000.).clamp(400.,10000.),

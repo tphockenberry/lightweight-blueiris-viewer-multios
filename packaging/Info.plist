@@ -6,6 +6,7 @@
 <key>CFBundleName</key><string>Lightweight Blue Iris Viewer</string>
 <key>CFBundleDisplayName</key><string>Lightweight Blue Iris Viewer</string>
 <key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleIconFile</key><string>blueirisviewer.icns</string>
 <key>CFBundleShortVersionString</key><string>@VERSION@</string>
 <key>CFBundleVersion</key><string>@VERSION@</string>
 <key>NSHighResolutionCapable</key><true/>

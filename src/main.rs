@@ -8,11 +8,15 @@ mod engine;
 mod replay;
 mod diagnostics;
 mod vault_worker;
+mod layout;
+mod benchmark;
+mod icon;
+mod desktop;
 use eframe::egui;
 fn main()->eframe::Result {
     let (config,warning)=config::Config::load();
     let (size,pos)=config.window_geometry();
-    let mut viewport=egui::ViewportBuilder::default().with_inner_size(size).with_min_inner_size([400.,260.]);
+    let mut viewport=egui::ViewportBuilder::default().with_inner_size(size).with_min_inner_size([400.,260.]).with_icon(icon::load()).with_app_id("blueirisviewer");
     if let Some(pos)=pos{viewport=viewport.with_position(pos)}
     let title=format!("{} {}",config.title,env!("CARGO_PKG_VERSION"));
     let glow=std::env::args().any(|a|a=="--glow");
