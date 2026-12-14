@@ -99,7 +99,7 @@ impl App{
                     let mut remove=None;let mut duplicate=None;
                     egui::ScrollArea::vertical().max_height(380.).show(ui,|ui|{
                         for (index,profile) in c.servers.iter_mut().enumerate(){
-                            ui.push_id(&profile.id,|ui|{
+                            ui.push_id(profile.id.clone(),|ui|{
                                 egui::CollapsingHeader::new(format!("{} ({})",profile.name,profile.id)).default_open(false).show(ui,|ui|{
                                     ui.horizontal(|ui|{ui.checkbox(&mut profile.enabled,"Enabled");ui.checkbox(&mut profile.auto_connect,"Connect at startup");});
                                     egui::Grid::new("profile").num_columns(2).show(ui,|ui|{
