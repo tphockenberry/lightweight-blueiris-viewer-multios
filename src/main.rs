@@ -12,6 +12,14 @@ mod layout;
 mod benchmark;
 mod icon;
 mod desktop;
+mod servers;
+mod security;
+mod alerts;
+mod monitor;
+mod notifications;
+mod logging;
+mod scheduler;
+mod transforms;
 use eframe::egui;
 fn main()->eframe::Result {
     let (config,warning)=config::Config::load();

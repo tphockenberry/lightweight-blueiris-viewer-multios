@@ -3,10 +3,10 @@ use sysinfo::{System,ProcessesToUpdate};
 pub struct Diagnostics{
     sys:System,pid:Option<sysinfo::Pid>,last:Instant,last_frames:u64,last_bytes:u64,last_uploads:u64,
     pub cpu:f32,pub ram:u64,pub fps:f32,pub presented:f32,pub mbps:f32,pub decode_ms:f32,pub uploads:u64,
-    pub dropped:u64,pub started:Instant,events:VecDeque<String>,previous_status:String,
+    pub dropped:u64,pub started:Instant,events:VecDeque<String>,previous_status:String,pub logger:crate::logging::Logger,pub level:String,
 }
 impl Diagnostics{
-    pub fn new()->Self{Self{sys:System::new(),pid:sysinfo::get_current_pid().ok(),last:Instant::now(),last_frames:0,last_bytes:0,last_uploads:0,cpu:0.,ram:0,fps:0.,presented:0.,mbps:0.,decode_ms:0.,uploads:0,dropped:0,started:Instant::now(),events:VecDeque::new(),previous_status:String::new()}}
+    pub fn new()->Self{Self{sys:System::new(),pid:sysinfo::get_current_pid().ok(),last:Instant::now(),last_frames:0,last_bytes:0,last_uploads:0,cpu:0.,ram:0,fps:0.,presented:0.,mbps:0.,decode_ms:0.,uploads:0,dropped:0,started:Instant::now(),events:VecDeque::new(),previous_status:String::new(),logger:crate::logging::Logger::new(),level:"info".into()}}
     pub fn sample(&mut self,frames:u64,bytes:u64){
         let elapsed=self.last.elapsed().as_secs_f32();if elapsed<2.{return}
         self.fps=frames.saturating_sub(self.last_frames) as f32/elapsed;
@@ -22,7 +22,9 @@ impl Diagnostics{
         // Callers supply fixed status labels only, never URLs, usernames, raw errors or tokens.
         if self.previous_status==event{return}self.previous_status=event.into();
         if self.events.len()>=200{self.events.pop_front();}
-        self.events.push_back(format!("{} {}",chrono::Local::now().format("%Y-%m-%d %H:%M:%S"),event));
+        let error=event.contains("failed")||event.contains("denied");let warning=event.contains("unavailable")||event.contains("retrying")||event.contains("No server");
+        let entry=format!("{} {} {}",chrono::Local::now().format("%Y-%m-%d %H:%M:%S"),if error{"ERROR"}else if warning{"WARN"}else{"INFO"},event);
+        if error||(warning&&self.level!="error")||matches!(self.level.as_str(),"info"|"debug"|"trace"){self.logger.line(entry.clone());}self.events.push_back(entry);
     }
     pub fn summary(&self)->String{
         let uptime=self.started.elapsed().as_secs();

@@ -221,4 +221,6 @@ jobs:
           awk -v tag="$tag" '/^## / { if (found) exit; if ($2 == tag) found=1; next } found { print }' CHANGELOG.md > release-notes.md
           test -s release-notes.md
           printf '\n**Packages are unsigned.** Verify SHA256SUMS.txt. Windows: run Setup.exe or extract Portable.zip. macOS: open the DMG for your architecture. Linux: run the AppImage or extract the tar.gz.\n' >> release-notes.md
-          gh release create "$tag" release-assets/* --target "$GITHUB_SHA" --title "Lightweight Blue Iris Viewer $tag" --notes-file release-notes.md
+          flags=()
+          if [[ "$VERSION" == "0.2.0" ]]; then flags+=(--prerelease); fi
+          gh release create "$tag" release-assets/* --target "$GITHUB_SHA" --title "Lightweight Blue Iris Viewer $tag" --notes-file release-notes.md "${flags[@]}"

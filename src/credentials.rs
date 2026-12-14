@@ -54,6 +54,25 @@ pub fn forget() -> Result<(),String> {
     #[cfg(not(windows))]
     result
 }
+fn profile_account(profile:&crate::servers::Profile,c:&Config)->Result<String,String>{
+    let url=server_url(&c.url)?.to_string();
+    // URL and account binding prevents an old in-flight write affecting another endpoint.
+    let identity=serde_json::to_string(&(&profile.id,url,&c.username)).map_err(|_|"Credential identity encoding failed.")?;
+    Ok(format!("server-{}-{:x}",profile.id,md5::compute(identity.as_bytes())))
+}
+pub fn profile_load(profile:&crate::servers::Profile,base:&Config)->Result<Option<Zeroizing<String>>,String>{
+    if !profile.remember{return Ok(None)}
+    let c=profile.config(base);
+    let entry=keyring::Entry::new(SERVICE,&profile_account(profile,&c)?).map_err(|_|"OS credential store unavailable.")?;
+    match entry.get_password(){Ok(raw)=>Ok(match_payload(&c,&Zeroizing::new(raw))),Err(keyring::Error::NoEntry)=>Ok(None),Err(_)=>Err("OS credential store unavailable.".into())}
+}
+pub fn profile_save(profile:&crate::servers::Profile,base:&Config,password:&str)->Result<(),String>{
+    let c=profile.config(base);
+    let mut p=Payload{url:server_url(&c.url)?.to_string(),username:c.username,password:password.into()};
+    let raw=Zeroizing::new(serde_json::to_string(&p).map_err(|_|"Credential encoding failed.")?);
+    use zeroize::Zeroize;p.password.zeroize();
+    keyring::Entry::new(SERVICE,&profile_account(profile,&profile.config(base))?).and_then(|e|e.set_password(&raw)).map_err(|_|"OS credential store unavailable.".into())
+}
 #[cfg(test)]
 mod tests {
     use super::*;

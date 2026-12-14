@@ -1,6 +1,6 @@
 [package]
 name = "blueiris-viewer"
-version = "0.1.2"
+version = "0.2.0"
 edition = "2021"
 license = "MIT"
 description = "Native cross-platform Blue Iris camera wall"
@@ -25,6 +25,7 @@ dirs = "6"
 tempfile = "3"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 zeroize = "1"
+notify-rust = "=4.11.7"
 sysinfo = { version = "0.33", default-features = false, features = ["system"] }
 keyring = { version = "=3.6.3", features = ["windows-native", "apple-native", "sync-secret-service", "crypto-rust"] }
 

@@ -1,5 +1,13 @@
 # Changelog
 
+## v0.2.0 — multi-server surveillance monitoring preview
+- Add primary migration and additional independent server profiles, scoped camera identifiers, secure profile credentials, connection testing, unified layouts and bounded shared resources.
+- Add server metadata indicators, recent alert history and lazy thumbnails, native optional notifications, quiet hours/cooldowns and automatic focus.
+- Add read-only default and permission-checked, rate-limited, discrete PTZ steps and preset recall.
+- Add sortable server/camera health, weekday preset schedules, main-window camera cycling, GPU digital zoom and persistent orientation, performance overrides and bounded rotating status logs.
+- Preserve the native Rust viewer and existing platform packaging. Publish this development milestone as a prerelease, not the latest stable release.
+- Full specification parity, actual Blue Iris API behavior, physical PTZ safety, multi-monitor and notifications, platform GUI acceptance and performance benchmarks remain unverified; see README and validation notes.
+
 ## v0.1.2 — advanced layouts and desktop integration
 - Add featured, horizontal and vertical layouts, camera reordering, named layout presets and a second independently focused camera window with shared connection and replay state.
 - Add optional Windows notification-area menu and Linux desktop launcher; use supplied blue eye artwork for application and platform package icons.

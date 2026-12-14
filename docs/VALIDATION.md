@@ -1,3 +1,20 @@
+# v0.2.0 preview validation
+
+This is a development preview, not full specification acceptance. The v0.1.2 release is the last verified successful build baseline. CI compiles/tests/packages all four existing targets and runs the existing JPEG benchmark. The change adds tests for namespace isolation, alert deduplication, security authorization, mock read-only camera discovery, overnight scheduling, zoom bounds and file rotation. No local Rust toolchain or live Blue Iris instance was available.
+
+Before stable deployment:
+1. Test migration of v0.1.2 settings, backup failure, old vault reuse, profile identity isolation, settings import and no secret serialization.
+2. Test several real servers, identical camera short names, one inaccessible server, independent disconnect/reconnect, server-level limits, mixed layouts, both monitor windows, shared replay and all performance override combinations.
+3. Verify camlist metadata and alertlist schema on each supported Blue Iris version. Check permission denial, missing values, thumbnail retrieval, deduplication, startup/reconnection suppression, cooldown, quiet hours and native notifications.
+4. Test PTZ only on a safe compatible camera: account permission absent/false, read-only on/off, profile opt-in, camera capability, discrete step/stop/preset, queued-command expiry and reconnect. Continuous motor movement is not shipped in this preview.
+5. Test focus precedence, schedules including midnight/DST, camera cycling, manual overrides, transformations and health metrics.
+6. Test log rotation and clearing, check logs and diagnostic files for secrets, and measure CPU/RAM/GPU/network across 4/8/16/32 cameras.
+7. Verify installer upgrade and all distribution icons and platform desktop features.
+
+Outstanding scope: full structured AI classification and confidence, richer notification actions/sounds/thumbnails, full per-camera alert filtering, independent layout cycling/schedules by window, health graphs/individual dropped frame statistics, comprehensive secret-redaction/integration tests, complete log level coverage, and a repository-pinned Cargo.lock. The current log records only fixed operational status messages. No performance claim is made.
+
+## Previous validation
+
 # v0.1.2 validation
 
 Check two-monitor camera partitioning, independent focus, fullscreen, window positioning and close/return behavior, including minimize and replay. Check camera order/preset round trips and import/export, with legacy settings, malformed files and embedded password fields. Confirm no exported password or session, and that imports do not silently enable automatic login or Windows startup. Test Windows tray restoration, installer/executable icon, Mac Dock/Finder icon and Linux AppImage/desktop icon. Run the synthetic JPEG benchmark on each target and compare against real camera frames; CI results are not live camera measurements. Compare GPU texture upload cadence and memory against v0.1.1, including high DPI and window resizing. No live-server or desktop acceptance tests have been run locally.
