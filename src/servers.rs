@@ -36,7 +36,7 @@ impl Performance{
             c.profile="custom".into();c.grid_fps=self.grid_fps.unwrap_or(grid).clamp(1,30);c.focus_fps=self.focus_fps.unwrap_or(focus).clamp(1,30);c.background_fps=self.background_fps.unwrap_or(bg).clamp(1,30);
         }
         if let Some(v)=self.quality{c.quality=v.min(100)}
-        if let Some(ref v)=self.mode{if matches!(v.as_str(),"jpeg"|"mjpeg"){c.mode=v.clone()}}
+        if let Some(ref v)=self.mode{if matches!(v.as_str(),"jpeg"|"mjpeg"|"h264"){c.mode=v.clone()}}
         if let Some(v)=self.stall{c.stall=v.clamp(1,600)}
         if let Some(v)=self.replay{c.replay=v}
         if let Some(ref v)=self.decoder{if matches!(v.as_str(),"standard"|"scaled"){c.decoder=v.clone()}}

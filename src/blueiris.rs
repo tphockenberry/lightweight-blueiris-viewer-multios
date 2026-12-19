@@ -148,6 +148,13 @@ impl Client {
         let data=bounded(self.request(u,None,Duration::from_secs(15)).await?,MAX_FRAME).await?;
         check_jpeg(&data)?;Ok(data)
     }
+    pub async fn h264(&self,id:&str)->Result<Response,Error>{
+        let response=self.request(self.endpoint(&["h264",id,"temp.ts"])?,None,Duration::from_secs(3600)).await?;
+        if response.headers().get(reqwest::header::CONTENT_TYPE).and_then(|v|v.to_str().ok()).is_some_and(|v|v.starts_with("text/")||v.starts_with("application/json")){
+            return Err(Error::new("Server did not return H.264 video."));
+        }
+        Ok(response)
+    }
     pub async fn mjpeg(&self,id:&str)->Result<Mjpeg,Error>{
         let response=self.request(self.endpoint(&["mjpg",id,"video.mjpg"])?,None,Duration::from_secs(300)).await?;
         Ok(Mjpeg{stream:Box::pin(response.bytes_stream()),parser:Parser::default(),pending:Bytes::new()})

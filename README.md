@@ -1,6 +1,6 @@
 # Lightweight Blue Iris Viewer MultiOS
 
-**v0.2.0 — multi-server surveillance monitoring preview.** Windows 11 is the primary target; macOS and Linux builds are also configured. This replaces the original v0.0.1 Node/browser architecture. No Java, Node.js, Electron, webview, external browser, local HTTP server or loopback URL is required. The application connects directly to the Blue Iris web server over HTTP(S).
+**v0.2.1 — optional H.264 hardware-decoding preview.** Windows 11 is the primary target; macOS and Linux builds are also configured. This replaces the original v0.0.1 Node/browser architecture. No Java, Node.js, Electron, webview, external browser, local HTTP server or loopback URL is required. The application connects directly to the Blue Iris web server over HTTP(S).
 
 ## Run
 
@@ -69,6 +69,14 @@ Credential-store access is performed on a serialized background worker. An alrea
 
 API references used for read-only metadata, alerts and discrete PTZ: https://blueirissoftware.com/BlueIris.PDF (JSON login permissions, camlist, alertlist, ptz and /alerts/ image endpoint). Blue Iris version and account permission differences may affect feature availability.
 
+## H.264 hardware decoding (v0.2.1)
+
+H.264 is an opt-in transport in Settings → Servers → Transport (global, server or individual camera override). Select h264 and Connect / Reconnect. Existing JPEG/MJPEG configurations are not changed. The viewer requests the Blue Iris MPEG-TS endpoint /h264/{camera}/temp.ts using the existing authenticated HTTP(S) client; server streaming encoder settings govern source bitrate, resolution and quality. The client does not send server URL, cookies, passwords or private CA paths to the decoder.
+
+Install a trusted FFmpeg build with H.264 hardware support from https://ffmpeg.org/download.html, or your OS package manager. The viewer searches its executable directory, absolute PATH entries and standard macOS/Linux binary locations; BLUEIRIS_FFMPEG may specify an absolute executable path in the process environment. FFmpeg is optional and not bundled; JPEG/MJPEG work without it. Windows uses D3D11VA, macOS VideoToolbox, Linux VA-API (compatible GPU, driver and device permissions required). The hardware decoder is required to produce hardware surfaces; there is no silently labeled software H.264 path. On unavailable hardware, process limit, unsupported source or stream failure, the camera switches to JPEG and retries H.264 after 60 seconds. Live headers and Health distinguish H264 HW and JPEG fallback; hover the Health transport cell for the failure reason.
+
+There are at most four concurrent decoder subprocesses across all servers. Streams are canceled on hide, disconnect or minimized capture suspension. Decoded frames are capped at 1920x1080 and sized to the requested camera display where possible. Conversion/download to CPU RGB and texture upload are still required; this is hardware H.264 decoding, not zero-copy GPU rendering. Capture FPS throttles accepted frames, not server bandwidth or decoder input rate. Existing replay works using bounded raw RGB frames for H.264; this can retain substantially less history than compressed JPEG replay. The Health payload counter counts received stream bytes, not network overhead, and frame preparation timing excludes the external hardware decode. H.265 and audio are not supported. The feature is a preview pending real Blue Iris and GPU testing.
+
 ## Test and build
 
     cargo test --all-targets
@@ -78,7 +86,7 @@ CI resolves one Cargo.lock per run and shares it across the platform jobs; the l
 
 Build separately on each target OS. GitHub Actions runs the tests and builds all packages. A push to main or a matching version tag automatically publishes a new GitHub Release only after all four build jobs succeed; published versions are never overwritten. To release a new version, update the package version in Cargo.toml and add a corresponding changelog section headed `## vX.Y.Z`, then commit to main (or push the matching tag). The release job creates a tag at the tested commit if it does not already exist. A workflow-dispatch run can retry a failed build. Pull requests do not publish.
 
-To build the Windows installer locally, generate icons with python packaging/generate_icons.py (requires Pillow only at build time), install Inno Setup 6, build the Cargo release executable, place BlueIrisViewer.exe in dist/BlueIrisViewer, copy LICENSE, README.md and THIRD_PARTY_NOTICES.md into dist/BlueIrisViewer, then run ISCC.exe /DAppVersion=0.2.0 packaging/windows.iss. The installer appears in release-assets.
+To build the Windows installer locally, generate icons with python packaging/generate_icons.py (requires Pillow only at build time), install Inno Setup 6, build the Cargo release executable, place BlueIrisViewer.exe in dist/BlueIrisViewer, copy LICENSE, README.md and THIRD_PARTY_NOTICES.md into dist/BlueIrisViewer, then run ISCC.exe /DAppVersion=0.2.1 packaging/windows.iss. The installer appears in release-assets.
 
 The Rust migration requires real-server and platform acceptance testing. No CPU, memory or performance improvement over Python or Java is claimed until measured. Native GUI interaction, high camera count performance, installer installation/uninstallation, and macOS/Linux compatibility require acceptance testing.
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## v0.2.1 — H.264 hardware-decoding preview
+- Add optional H.264 MPEG-TS transport using authenticated direct Blue Iris requests and FFmpeg hardware decoding: D3D11VA on Windows, VideoToolbox on macOS and VA-API on Linux.
+- Keep the native Rust GUI, secure session/TLS handling, shared decoder queue, camera transforms, multi-server layouts and JPEG/MJPEG fallback.
+- Bound H.264 to four concurrent subprocesses, cap output to 1080p, cancel on hide/disconnect, and label actual hardware-produced frames or JPEG fallback.
+- Add hardware argument, dimensions and RGB frame validation tests. FFmpeg is installed separately only for H.264; no new application runtime or bundled codec binary.
+- H.264 replay retains bounded RGB frames, not compressed JPEGs; hardware, live server compatibility and performance require manual validation.
+
 ## v0.2.0 — multi-server surveillance monitoring preview
 - Add primary migration and additional independent server profiles, scoped camera identifiers, secure profile credentials, connection testing, unified layouts and bounded shared resources.
 - Add server metadata indicators, recent alert history and lazy thumbnails, native optional notifications, quiet hours/cooldowns and automatic focus.

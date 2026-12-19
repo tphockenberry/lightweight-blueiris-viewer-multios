@@ -25,5 +25,5 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-No upstream binaries or third-party packages are bundled. Node.js and the browser are separately installed.
+The viewer is a native Rust application. Optional H.264 decoding invokes a separately installed FFmpeg executable (https://ffmpeg.org/); no FFmpeg binaries are distributed with this release. FFmpeg licensing depends on the chosen build; consult its accompanying notices.
 

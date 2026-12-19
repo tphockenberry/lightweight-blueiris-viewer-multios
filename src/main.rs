@@ -20,6 +20,7 @@ mod notifications;
 mod logging;
 mod scheduler;
 mod transforms;
+mod video;
 use eframe::egui;
 fn main()->eframe::Result {
     let (config,warning)=config::Config::load();

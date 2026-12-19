@@ -1,3 +1,16 @@
+# v0.2.1 H.264 preview validation
+
+The corrected v0.2.0 CI build succeeded. v0.2.1 adds tests for hardware-only FFmpeg arguments, bounded dimensions and raw RGB frame handling. Existing platform builds, lint, tests, installers and benchmarks remain unchanged. CI without a GPU cannot verify hardware decoding. Test with FFmpeg and a real Blue Iris server on Windows D3D11VA, Apple Silicon/Intel VideoToolbox and Linux VA-API:
+
+- Confirm JPEG/MJPEG remain unchanged without FFmpeg; enable h264 per global/server/camera override and check real hardware surfaces produce H264 HW frames.
+- Confirm TLS/private CA/session handling and rejection of redirects; verify decoder arguments and logs contain no credentials or server URLs.
+- Try unavailable FFmpeg/driver, H.265 source, server outage, 403/session renewal, interrupted stream and a fifth H.264 camera; verify explicit JPEG fallback and retry.
+- Check hidden cameras, reconnect, manual disconnect, minimized mode, two windows, zoom/rotation, replay memory cap and no persistent decoder subprocesses after exit.
+- Compare CPU (including decoder processes), GPU decode activity, memory and bandwidth against JPEG/MJPEG; raw RGB replay retains less history. Hardware decode performance is not established by CI.
+- Verify FFmpeg installed separately, platform packaging, all existing tests and configuration migration. This is not a stable acceptance claim.
+
+## Previous validation
+
 # v0.2.0 preview validation
 
 This is a development preview, not full specification acceptance. The v0.1.2 release is the last verified successful build baseline. CI compiles/tests/packages all four existing targets and runs the existing JPEG benchmark. The change adds tests for namespace isolation, alert deduplication, security authorization, mock read-only camera discovery, overnight scheduling, zoom bounds and file rotation. No local Rust toolchain or live Blue Iris instance was available.

@@ -28,13 +28,13 @@ impl Diagnostics{
     }
     pub fn summary(&self)->String{
         let uptime=self.started.elapsed().as_secs();
-        format!("CPU {:.1}% · RAM {:.1} MiB · JPEG {:.2} Mb/s · capture {:.1} / texture {:.1} FPS · decode {:.1} ms · superseded {} · uptime {}h {:02}m",
+        format!("CPU {:.1}% · RAM {:.1} MiB · Payload {:.2} Mb/s · capture {:.1} / texture {:.1} FPS · frame prep {:.1} ms · superseded {} · uptime {}h {:02}m",
             self.cpu,self.ram as f64/1048576.,self.mbps,self.fps,self.presented,self.decode_ms,self.dropped,uptime/3600,(uptime/60)%60)
     }
     pub fn export(&self)->Result<std::path::PathBuf,String>{
         let path=crate::config::Config::path()?.with_file_name("diagnostics.txt");
         if let Some(dir)=path.parent(){std::fs::create_dir_all(dir).map_err(|e|e.to_string())?;}
-        let mut text=format!("Blue Iris Viewer {}\n{}\nGPU utilization: unavailable (no portable measurement)\nRates aggregate across cameras; JPEG payload excludes protocol overhead.\n\n",env!("CARGO_PKG_VERSION"),self.summary());
+        let mut text=format!("Blue Iris Viewer {}\n{}\nGPU utilization: unavailable (no portable measurement)\nRates aggregate across cameras; Stream payload excludes protocol overhead.\n\n",env!("CARGO_PKG_VERSION"),self.summary());
         for e in &self.events{text.push_str(e);text.push('\n');}
         std::fs::write(&path,text).map_err(|e|e.to_string())?;Ok(path)
     }

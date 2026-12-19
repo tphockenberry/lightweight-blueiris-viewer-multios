@@ -90,12 +90,13 @@ impl App{
                 0=>{ui.heading("Primary server");ui.checkbox(&mut c.primary_enabled,"Enabled");egui::Grid::new("connection").num_columns(2).spacing([12.,8.]).show(ui,|ui|{
                     field(ui,"Server name",&mut c.primary_name);field(ui,"Blue Iris web URL",&mut c.url);field(ui,"Username",&mut c.username);
                     ui.label("Password");ui.add(egui::TextEdit::singleline(&mut *self.password).password(true));ui.end_row();
-                    field(ui,"Optional CA PEM file",&mut c.ca_file);choice(ui,"Transport",&mut c.mode,&["jpeg","mjpeg"]);
+                    field(ui,"Optional CA PEM file",&mut c.ca_file);choice(ui,"Transport",&mut c.mode,&["jpeg","mjpeg","h264"]);
                     number(ui,"Capture interval (ms)",&mut c.interval,50..=60000);number(ui,"JPEG quality (0 = server)",&mut c.quality,0..=100);
                 });ui.checkbox(&mut c.remember_credentials,"Remember primary credentials and connect at startup");ui.checkbox(&mut c.primary_ptz,"Allow PTZ for primary server");
                     if ui.add_enabled(self.test_receiver.is_none(),egui::Button::new("Test primary connection")).clicked(){test=Some((servers::primary_profile(c),self.password.clone()));}
                     egui::CollapsingHeader::new("Primary performance overrides").show(ui,|ui|performance_ui(ui,&mut c.primary_performance));
                     ui.small("Leave password blank to reuse a saved password for this exact server/account.");
+                    ui.small(format!("H.264 uses optional FFmpeg hardware decoding ({}). Up to four simultaneous hardware streams; automatic JPEG fallback if unavailable. Existing settings are unchanged.",crate::video::backend_name()));
                     let mut remove=None;let mut duplicate=None;
                     egui::ScrollArea::vertical().max_height(380.).show(ui,|ui|{
                         for (index,profile) in c.servers.iter_mut().enumerate(){
@@ -332,7 +333,7 @@ impl App{
             let frame=frames.get(&camera.id);
             let status=if frame.is_none(){if replay{"No retained frame"}else{errors.get(&camera.id).map(String::as_str).unwrap_or("Waiting")}}else if replay{"REPLAY"}else{errors.get(&camera.id).map(String::as_str).unwrap_or_else(||if frame.unwrap().time.elapsed().as_secs()>camera_override(&self.config,&camera.server,&camera.id).0{"Stalled"}else{"LIVE"})};
             let status=if tile.bad && frame.is_some(){"Invalid JPEG"}else{status};
-            let mut status_text=status.to_string();if !replay{if camera.status.fresh(self.config.monitoring.metadata_seconds){if camera.status.motion==Some(true){status_text.push_str(" · MOTION");}if camera.status.recording==Some(true){status_text.push_str(" · REC");}if camera.status.alerting==Some(true){status_text.push_str(" · ALERT");}if camera.status.online==Some(false){status_text.push_str(" · OFFLINE");}if camera.status.motion.is_none()||camera.status.recording.is_none(){status_text.push_str(" · ?");}}else{status_text.push_str(" · ?");}}
+            let mut status_text=status.to_string();if let Some(f)=frame{if f.transport=="H264 HW"||f.transport=="JPEG fallback"{status_text.push_str(" · ");status_text.push_str(f.transport);}}if !replay{if camera.status.fresh(self.config.monitoring.metadata_seconds){if camera.status.motion==Some(true){status_text.push_str(" · MOTION");}if camera.status.recording==Some(true){status_text.push_str(" · REC");}if camera.status.alerting==Some(true){status_text.push_str(" · ALERT");}if camera.status.online==Some(false){status_text.push_str(" · OFFLINE");}if camera.status.motion.is_none()||camera.status.recording.is_none(){status_text.push_str(" · ?");}}else{status_text.push_str(" · ?");}}
             let color=match status{"LIVE"=>Color32::from_rgb(157,214,170),"REPLAY"=>Color32::from_rgb(184,204,230),_=>Color32::from_rgb(226,180,124)};
             let status_galley=painter.layout_no_wrap(status_text.clone(),FontId::proportional(12.),color);
             let name_rect=Rect::from_min_max(header.min,Pos2::new((header.right()-status_galley.size().x-14.).max(header.left()),header.bottom()));
@@ -344,7 +345,7 @@ impl App{
                 let bucket=|v:f32,cap:u32|((v.max(1.) as u32).div_ceil(32)*32).min(cap).max(1);
                 let sig=Signature{generation:self.generation,sequence:frame.sequence,width:bucket(pxw*scale,cap),height:bucket(pxh*scale,1080),fill:self.config.fit=="fill",scaled:camera_override(&self.config,&camera.server,&camera.id).1};
                 if tile.shown!=Some(sig)&&tile.pending!=Some(sig){
-                    if self.pool.submit(Job{id:camera.id.clone(),sig,data:frame.data.clone()},focus.is_some()){tile.pending=Some(sig);}
+                    if self.pool.submit(Job{id:camera.id.clone(),sig,data:frame.data.clone(),raw:frame.raw},focus.is_some()){tile.pending=Some(sig);}
                 }
                 if let Some(tex)=&tile.texture{
                     if !replay||tile.shown.is_some_and(|s|s.sequence==sig.sequence){
@@ -517,12 +518,12 @@ impl App{
             self.health_samples.retain(|id,_|health.contains_key(id));for(id,h)in &health{self.health_samples.entry(id.clone()).or_insert_with(||crate::monitor::Sample::new(h)).update(h);}
             let mut sorted:Vec<_>=cameras.iter().collect();sorted.sort_by(|a,b|match self.health_sort{1=>health.get(&b.id).map(|h|h.errors).cmp(&health.get(&a.id).map(|h|h.errors)),2=>self.health_samples.get(&b.id).map(|h|h.fps).unwrap_or(0.).total_cmp(&self.health_samples.get(&a.id).map(|h|h.fps).unwrap_or(0.)),3=>self.health_samples.get(&b.id).map(|h|h.mbps).unwrap_or(0.).total_cmp(&self.health_samples.get(&a.id).map(|h|h.mbps).unwrap_or(0.)),_=>a.name.cmp(&b.name)});
             egui::ScrollArea::both().show(ui,|ui|{egui::Grid::new("health").striped(true).show(ui,|ui|{
-                for label in ["Server / camera","Metadata","Last frame","Capture / upload FPS","JPEG Mb/s","Decode ms","Errors","Width"]{ui.strong(label);}ui.end_row();
+                for label in ["Server / camera","Metadata","Last frame","Capture / upload FPS","Payload Mb/s","Frame prep ms","Errors","Width","Transport"]{ui.strong(label);}ui.end_row();
                 for c in sorted.into_iter().filter(|c|(self.server_filter.is_empty()||c.server==self.server_filter)&&(self.filter.is_empty()||c.name.to_lowercase().contains(&self.filter.to_lowercase()))){
                     let h=health.get(&c.id).cloned().unwrap_or_default();
                     ui.label(format!("{} / {}",server_name(&self.config,&c.server),c.name));
                     ui.label(if !c.status.fresh(self.config.monitoring.metadata_seconds){"Unknown"}else if c.status.online==Some(false){"Offline"}else if c.status.recording==Some(true){"Recording"}else if c.status.motion==Some(true){"Motion"}else{"Available"});
-                    ui.label(h.last_frame.map(|t|format!("{} s",t.elapsed().as_secs())).unwrap_or("Never".into()));let rates=self.health_samples.get(&c.id);ui.label(format!("{:.1} / {:.1}",rates.map(|r|r.fps).unwrap_or(0.),rates.map(|r|r.texture_fps).unwrap_or(0.)));ui.label(format!("{:.2}",rates.map(|r|r.mbps).unwrap_or(0.)));ui.label(format!("{:.1}",h.decode_ms));ui.label(format!("{} ({} consecutive)",h.errors,h.consecutive));ui.label(if h.requested_width==0{"Native".into()}else{h.requested_width.to_string()});ui.end_row();
+                    ui.label(h.last_frame.map(|t|format!("{} s",t.elapsed().as_secs())).unwrap_or("Never".into()));let rates=self.health_samples.get(&c.id);ui.label(format!("{:.1} / {:.1}",rates.map(|r|r.fps).unwrap_or(0.),rates.map(|r|r.texture_fps).unwrap_or(0.)));ui.label(format!("{:.2}",rates.map(|r|r.mbps).unwrap_or(0.)));ui.label(format!("{:.1}",h.decode_ms));ui.label(format!("{} ({} consecutive)",h.errors,h.consecutive));ui.label(if h.requested_width==0{"Native".into()}else{h.requested_width.to_string()});ui.label(h.transport).on_hover_text(&h.video_detail);ui.end_row();
                 }
             });});
         }
@@ -641,7 +642,7 @@ fn optional_choice(ui:&mut egui::Ui,label:&str,value:&mut Option<String>,options
 fn performance_ui(ui:&mut egui::Ui,p:&mut servers::Performance){
     optional_number(ui,"Grid FPS",&mut p.grid_fps,5,1..=30);optional_number(ui,"Focused FPS",&mut p.focus_fps,15,1..=30);optional_number(ui,"Background FPS",&mut p.background_fps,2,1..=30);
     optional_number(ui,"Resolution cap",&mut p.resolution,1280,320..=1920);optional_number(ui,"JPEG quality",&mut p.quality,80,0..=100);optional_number(ui,"Stall timeout",&mut p.stall,5,1..=600);
-    optional_choice(ui,"Transport",&mut p.mode,&["jpeg","mjpeg"]);optional_choice(ui,"Decoder",&mut p.decoder,&["standard","scaled"]);optional_choice(ui,"Filter",&mut p.filter,&["linear","nearest"]);
+    optional_choice(ui,"Transport",&mut p.mode,&["jpeg","mjpeg","h264"]);optional_choice(ui,"Decoder",&mut p.decoder,&["standard","scaled"]);optional_choice(ui,"Filter",&mut p.filter,&["linear","nearest"]);
     ui.horizontal(|ui|{ui.label("Replay");egui::ComboBox::from_id_salt("replay-override").selected_text(match p.replay{Some(true)=>"Include",Some(false)=>"Exclude",None=>"Inherit"}).show_ui(ui,|ui|{ui.selectable_value(&mut p.replay,None,"Inherit");ui.selectable_value(&mut p.replay,Some(true),"Include");ui.selectable_value(&mut p.replay,Some(false),"Exclude");});});
 }
 fn field(ui:&mut egui::Ui,label:&str,value:&mut String){ui.label(label);ui.text_edit_singleline(value);ui.end_row();}

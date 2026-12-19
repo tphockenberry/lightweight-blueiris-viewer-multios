@@ -22,7 +22,7 @@ jobs:
           version=$(sed -n 's/^version = "\([0-9.]*\)"$/\1/p' Cargo.toml | head -1)
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
-            echo "::error::Tag must match viewer.VERSION (v$version)"
+            echo "::error::Tag must match Cargo.toml version (v$version)"
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -222,5 +222,5 @@ jobs:
           test -s release-notes.md
           printf '\n**Packages are unsigned.** Verify SHA256SUMS.txt. Windows: run Setup.exe or extract Portable.zip. macOS: open the DMG for your architecture. Linux: run the AppImage or extract the tar.gz.\n' >> release-notes.md
           flags=()
-          if [[ "$VERSION" == "0.2.0" ]]; then flags+=(--prerelease); fi
+          if [[ "$VERSION" == "0.2.0" || "$VERSION" == "0.2.1" ]]; then flags+=(--prerelease); fi
           gh release create "$tag" release-assets/* --target "$GITHUB_SHA" --title "Lightweight Blue Iris Viewer $tag" --notes-file release-notes.md "${flags[@]}"

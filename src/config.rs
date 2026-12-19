@@ -108,7 +108,7 @@ impl Config {
         self.background_fps=self.background_fps.clamp(1,30); self.resolution_cap=self.resolution_cap.clamp(320,1920);
         self.auto_hide_seconds=self.auto_hide_seconds.min(120); self.camera_gap=self.camera_gap.min(24); self.header_height=self.header_height.clamp(18,48);
         if !matches!(self.profile.as_str(),"legacy"|"eco"|"balanced"|"performance"|"custom"){self.profile="legacy".into();}
-        if !matches!(self.mode.as_str(),"jpeg"|"mjpeg"){self.mode="jpeg".into();}
+        if !matches!(self.mode.as_str(),"jpeg"|"mjpeg"|"h264"){self.mode="jpeg".into();}
         if !matches!(self.fit.as_str(),"grid"|"server"|"fill"){self.fit="grid".into();}
         if !matches!(self.resolution.as_str(),"auto"|"wall"|"native"){self.resolution="auto".into();}
         if !valid_time(&self.night_start){self.night_start="20:00".into();}

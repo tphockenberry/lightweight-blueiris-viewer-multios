@@ -8,7 +8,7 @@ pub fn run()->Result<String,String>{
         let mut jpeg=Cursor::new(Vec::new());image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg,85).encode_image(&img).map_err(|e|e.to_string())?;
         let data=Bytes::from(jpeg.into_inner());
         for scaled in [false,true]{
-            let job=Job{id:"benchmark".into(),sig:Signature{generation:0,sequence:0,width:640,height:360,fill:false,scaled},data:data.clone()};
+            let job=Job{id:"benchmark".into(),sig:Signature{generation:0,sequence:0,width:640,height:360,fill:false,scaled},data:data.clone(),raw:None};
             let warm=decode(&job).ok_or("JPEG benchmark warm-up failed.")?;
             if warm.size!=[640,360]{return Err("Unexpected benchmark output size.".into())}
             let mut times=Vec::new();

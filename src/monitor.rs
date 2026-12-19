@@ -10,7 +10,7 @@ impl Status{
 #[derive(Clone,Debug,Default)]
 pub struct ServerHealth{pub name:String,pub status:String,pub connected:bool,pub last_metadata:Option<Instant>,pub connected_at:Option<Instant>,pub retries:u64,pub latency_ms:u64,pub account_ptz:bool}
 #[derive(Clone,Debug,Default)]
-pub struct CameraHealth{pub frames:u64,pub bytes:u64,pub last_frame:Option<Instant>,pub errors:u64,pub consecutive:u32,pub requested_width:u32,pub uploaded:u64,pub decode_ms:f32}
+pub struct CameraHealth{pub frames:u64,pub bytes:u64,pub last_frame:Option<Instant>,pub errors:u64,pub consecutive:u32,pub requested_width:u32,pub uploaded:u64,pub decode_ms:f32,pub transport:&'static str,pub video_detail:String}
 #[derive(Clone,Debug,PartialEq,Serialize,Deserialize)]
 #[serde(default)]
 pub struct Options{pub metadata_seconds:u64,pub alerts_seconds:u64,pub alerts_enabled:bool,pub notifications:bool,pub auto_focus:bool,pub focus_seconds:u64,pub cooldown:u64,pub quiet_start:String,pub quiet_end:String,pub match_text:String,pub show_server:bool}

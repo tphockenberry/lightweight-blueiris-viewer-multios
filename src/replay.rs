@@ -1,7 +1,7 @@
 use bytes::Bytes;
 use std::{collections::VecDeque,time::{Duration,Instant}};
 #[derive(Clone)]
-pub struct Frame {pub sequence:u64,pub time:Instant,pub data:Bytes}
+pub struct Frame {pub sequence:u64,pub time:Instant,pub data:Bytes,pub raw:Option<[u32;2]>,pub transport:&'static str}
 pub struct History{entries:VecDeque<(String,Frame)>,pub bytes:usize,limit:usize,duration:Duration}
 impl History{
     pub fn new(limit:usize,duration:Duration)->Self{Self{entries:VecDeque::new(),bytes:0,limit,duration}}
@@ -22,4 +22,4 @@ impl History{
     }
     pub fn oldest(&self)->Option<Instant>{self.entries.front().map(|(_,f)|f.time)}
 }
-#[cfg(test)] mod tests{use super::*;#[test]fn bounded_history(){let start=Instant::now();let mut h=History::new(4,Duration::from_secs(5));for i in 0..3{h.add("a",Frame{sequence:i,time:start+Duration::from_secs(i),data:Bytes::from_static(b"xx")});}assert_eq!(h.bytes,4);assert!(h.at("a",start).is_none());assert_eq!(h.at("a",start+Duration::from_secs(1)).unwrap().sequence,1);h.prune(start+Duration::from_secs(8));assert_eq!(h.bytes,0);}}
+#[cfg(test)] mod tests{use super::*;#[test]fn bounded_history(){let start=Instant::now();let mut h=History::new(4,Duration::from_secs(5));for i in 0..3{h.add("a",Frame{sequence:i,time:start+Duration::from_secs(i),data:Bytes::from_static(b"xx"),raw:None,transport:"JPEG"});}assert_eq!(h.bytes,4);assert!(h.at("a",start).is_none());assert_eq!(h.at("a",start+Duration::from_secs(1)).unwrap().sequence,1);h.prune(start+Duration::from_secs(8));assert_eq!(h.bytes,0);}}

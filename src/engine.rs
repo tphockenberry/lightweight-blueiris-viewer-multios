@@ -86,7 +86,8 @@ async fn supervise(profile:Profile,password:Option<Zeroizing<String>>,base:Confi
     let mut workers=tokio::task::JoinSet::new();
     for cam in cameras{
         let capture_config=servers::effective(&base,&profile.id,&cam.id);
-        workers.spawn(camera_loop(client.clone(),capture_config,cam.id,cam.remote,state.clone(),token.clone(),ctx.clone()));
+        let cap=servers::pixel_cap(&base,&profile.id,&cam.id);
+        workers.spawn(camera_loop(client.clone(),capture_config,cam.id,cam.remote,[cam.width,cam.height],cap,state.clone(),token.clone(),ctx.clone()));
     }
     workers.spawn(metadata(client.clone(),profile.clone(),base.clone(),state.clone(),token.clone(),ctx.clone()));
     if base.monitoring.alerts_enabled&&profile.alerts{workers.spawn(alert_loop(client.clone(),profile.clone(),base.monitoring.alerts_seconds,state.clone(),token.clone(),ctx.clone()));}
@@ -145,30 +146,59 @@ fn settings(state:&Mutex<State>,id:&str,c:&Config)->(bool,u32,Duration){
     let s=state.lock().unwrap();let focused=s.view.focus.as_deref()==Some(id);let background=s.view.focus.as_deref().is_some_and(|f|f!=id);
     (s.view.hidden.contains(id)||(s.view.minimized&&c.pause_minimized&&!c.replay),s.view.widths.get(id).copied().unwrap_or(0),c.capture_interval(focused,background))
 }
-fn save(state:&Mutex<State>,id:&str,data:Bytes,replay:bool,ctx:&eframe::egui::Context){
+fn save(state:&Mutex<State>,id:&str,data:Bytes,raw:Option<[u32;2]>,transport:&'static str,replay:bool,ctx:&eframe::egui::Context){
     let mut s=state.lock().unwrap();if s.view.hidden.contains(id)||!s.cameras.iter().any(|c|c.id==id){return}
-    let time=Instant::now();let h=s.health.entry(id.into()).or_default();h.frames+=1;h.last_frame=Some(time);h.consecutive=0;
+    let time=Instant::now();let h=s.health.entry(id.into()).or_default();h.frames+=1;h.last_frame=Some(time);h.consecutive=0;h.transport=transport;
+    if transport=="H264 HW"{h.video_detail.clear();}
     s.count+=1;let repaint=!s.view.minimized&&s.view.focus.as_deref().is_none_or(|f|f==id);
-    let f=Frame{sequence:s.count,time,data};s.latest.insert(id.into(),f.clone());if replay{s.history.add(id,f);}s.errors.remove(id);drop(s);if repaint{ctx.request_repaint();}
+    let f=Frame{sequence:s.count,time,data,raw,transport};s.latest.insert(id.into(),f.clone());if replay{s.history.add(id,f);}s.errors.remove(id);drop(s);if repaint{ctx.request_repaint();}
 }
 fn received(state:&Mutex<State>,id:&str,n:usize){let mut s=state.lock().unwrap();if !s.cameras.iter().any(|c|c.id==id){return}s.network_bytes=s.network_bytes.saturating_add(n as u64);let h=s.health.entry(id.into()).or_default();h.bytes=h.bytes.saturating_add(n as u64);}
 async fn capture(client:&Client,c:&Config,id:&str,remote:&str,state:&Mutex<State>,ctx:&eframe::egui::Context,width:u32)->Result<(),Error>{
-    if c.mode!="mjpeg"{let data=client.jpeg(remote,width,c.quality).await?;received(state,id,data.len());save(state,id,data,c.replay,ctx);return Ok(())}
+    if c.mode!="mjpeg"{let data=client.jpeg(remote,width,c.quality).await?;received(state,id,data.len());save(state,id,data,None,if c.mode=="h264"{"JPEG fallback"}else{"JPEG"},c.replay,ctx);return Ok(())}
     let mut stream=client.mjpeg(remote).await?;let mut last:Option<Instant>=None;
     loop{let data=stream.next().await?;received(state,id,data.len());let (hidden,_,delay)=settings(state,id,c);if hidden{return Ok(())}
-        let now=Instant::now();if last.is_none_or(|t|now.saturating_duration_since(t)>=delay){save(state,id,data,c.replay,ctx);last=Some(now)}}
+        let now=Instant::now();if last.is_none_or(|t|now.saturating_duration_since(t)>=delay){save(state,id,data,None,"MJPEG",c.replay,ctx);last=Some(now)}}
+}
+async fn capture_h264(client:&Client,c:&Config,id:&str,remote:&str,source:[u32;2],cap:u32,state:&Mutex<State>,ctx:&eframe::egui::Context,width:u32)->Result<(),Error>{
+    let _slot=crate::video::SLOTS.try_acquire().map_err(|_|crate::video::failure("Hardware stream limit reached."))?;
+    let size=crate::video::size(source,width,cap);
+    let decoder=crate::video::Decoder::start(size)?;
+    let response=client.h264(remote).await?;
+    let mut last:Option<Instant>=None;
+    let started=Instant::now();
+    decoder.run(response,|n|received(state,id,n),|data|{
+        let (hidden,requested,delay)=settings(state,id,c);
+        if hidden{return false}
+        // Avoid reopening on small resize jitter. Restart on a meaningful layout change.
+        if started.elapsed()>=Duration::from_secs(5){
+            let target=crate::video::size(source,requested,cap);
+            if target[0].abs_diff(size[0])>128&&(target[0] as f32>size[0] as f32*1.5||size[0] as f32>target[0] as f32*1.5){return false}
+        }
+        let now=Instant::now();
+        if last.is_none_or(|t|now.saturating_duration_since(t)>=delay){
+            save(state,id,Bytes::copy_from_slice(data),Some(size),"H264 HW",c.replay,ctx);
+            last=Some(now);
+        }
+        true
+    }).await
 }
 async fn wait_hidden(state:&Mutex<State>,id:&str,c:&Config){loop{if settings(state,id,c).0{return}sleep(Duration::from_millis(150)).await;}}
-async fn camera_loop(client:Arc<Client>,c:Config,id:String,remote:String,state:Arc<Mutex<State>>,token:CancellationToken,ctx:eframe::egui::Context){
-    let mut failures=0u32;
+async fn camera_loop(client:Arc<Client>,c:Config,id:String,remote:String,source:[u32;2],cap:u32,state:Arc<Mutex<State>>,token:CancellationToken,ctx:eframe::egui::Context){
+    let mut failures=0u32;let mut next_video=Instant::now();
     loop{
         let (hidden,width,mut delay)=settings(&state,&id,&c);
         if hidden{tokio::select!{_=token.cancelled()=>return,_=sleep(Duration::from_millis(200))=>{}};continue}
         state.lock().unwrap().health.entry(id.clone()).or_default().requested_width=width;
-        let session=client.session().await;let started=Instant::now();
-        let result=tokio::select!{_=token.cancelled()=>return,_=wait_hidden(&state,&id,&c)=>{continue},r=capture(&client,&c,&id,&remote,&state,&ctx,width)=>r};
+        let session=client.session().await;let started=Instant::now();let attempt_video=c.mode=="h264"&&started>=next_video;
+        let result=tokio::select!{_=token.cancelled()=>return,_=wait_hidden(&state,&id,&c)=>{continue},r=async{if attempt_video{capture_h264(&client,&c,&id,&remote,source,cap,&state,&ctx,width).await}else{capture(&client,&c,&id,&remote,&state,&ctx,width).await}}=>r};
         match result{
             Ok(())=>{failures=0;delay=delay.saturating_sub(started.elapsed());}
+            Err(error) if attempt_video&&!error.auth=>{
+                next_video=Instant::now()+crate::video::RETRY;
+                {let mut s=state.lock().unwrap();let h=s.health.entry(id.clone()).or_default();h.video_detail=error.message;}
+                ctx.request_repaint();continue;
+            }
             Err(error)=>{
                 {let mut s=state.lock().unwrap();s.errors.insert(id.clone(),if error.auth{"Session expired; retrying".into()}else{"Feed unavailable; retrying".into()});let h=s.health.entry(id.clone()).or_default();h.errors+=1;h.consecutive=h.consecutive.saturating_add(1);}
                 ctx.request_repaint();

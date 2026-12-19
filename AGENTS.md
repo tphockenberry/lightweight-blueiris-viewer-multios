@@ -11,3 +11,5 @@
 - Advanced layout and presets: src/layout.rs; second native viewport and configuration file UI: src/app.rs; benchmark: src/benchmark.rs; tray: src/desktop.rs. Keep the supplied icon in packaging/blueirisviewer.png; generate native package icons using packaging/generate_icons.py (build-time only).
 
 - v0.2.0 preview: src/servers.rs scopes camera IDs and profiles; engine.rs shares capture/history across independently cancellable server tasks; monitor.rs/alerts.rs handle status/alerts; security.rs permits only authorized discrete PTZ; scheduler.rs/transforms.rs/logging.rs/notifications.rs contain optional features. Keep read-only default and preserve server/account TLS and permissions. Do not publish a stable release until preview acceptance gaps are resolved.
+
+- H.264 preview: src/video.rs is the optional hardware FFmpeg pipe decoder; all HTTP/TLS/authentication remains in blueiris.rs. No credentials, network URLs or shell invocation in decoder subprocesses. Preserve JPEG fallback, global stream cap and bounded raw replay. No stable release until hardware and live server acceptance.
